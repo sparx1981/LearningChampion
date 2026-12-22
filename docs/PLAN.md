@@ -1,6 +1,6 @@
 # Learning Champion: build plan (draft for discussion)
 
-A football team manager game for Android phones and tablets. Learning earns coins and improves your squad. Built first for one 9-year-old, preparing for the times tables check and a local 11+ exam.
+A football team manager game for Android phones and tablets. Learning earns coins and improves your squad. Built first for one Year 4 child, preparing for the times tables check (June 2027) and the Kent Test (expected September 2028).
 
 ## 1. How the game works
 
@@ -31,7 +31,7 @@ The daily loop, about 10 to 15 minutes:
 | Verbal reasoning | Word codes, synonyms, letter sequences | Crack the manager's secret team code |
 | Non-verbal reasoning | Shapes, patterns, rotations | Complete the pattern on a set of kit designs |
 
-Which reasoning papers we practise depends on the local exam.
+The exact reasoning content of the Kent Test is still to be confirmed.
 
 ## 4. How it helps them pass
 
@@ -77,8 +77,7 @@ Flutter: one codebase for phone and tablet, installed directly on your devices. 
 
 Ages 7 to 12 appear from the start, but only age 9 has full content until stage 5. No app can guarantee a pass, so we measure progress as we go.
 
-## 10. Still to decide
+## 10. Still to confirm
 
-1. School year: Year 4 or Year 5.
-2. Which local or school 11+ exam, and its date.
-3. Your child's favourite club and players.
+1. Kent Test content, especially whether it includes non-verbal reasoning. Check Kent County Council's own materials before stage 3.
+2. Favourite club and players.
