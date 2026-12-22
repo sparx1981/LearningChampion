@@ -11,6 +11,7 @@ import 'package:learning_champion/screens/market.dart';
 import 'package:learning_champion/screens/round.dart';
 import 'package:learning_champion/screens/trophies.dart';
 import 'package:learning_champion/sfx.dart';
+import 'package:learning_champion/shot.dart';
 import 'package:learning_champion/store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -35,7 +36,8 @@ Future<void> playRound(WidgetTester tester, {required bool right}) async {
     }
     await tester.ensureVisible(find.byIcon(Icons.check));
     await tester.tap(find.byIcon(Icons.check));
-    await tester.pump();
+    // Let any full-screen replay finish.
+    await tester.pumpAndSettle();
     await tap(tester, 'Next');
   }
   await tester.pumpAndSettle();
@@ -214,5 +216,34 @@ void main() {
     expect(Music.shouldPlay, isFalse);
     await tester.pumpWidget(const SizedBox());
     expect(Music.shouldPlay, isTrue);
+  });
+
+  testWidgets('a match answer shows a replay that can be skipped', (
+    tester,
+  ) async {
+    final store = await freshStore();
+    await store.savePlayer('Sam', 9);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RoundScreen(store: store, kind: RoundKind.match),
+      ),
+    );
+    await tap(tester, 'Kick off');
+    final state = tester.state<RoundScreenState>(find.byType(RoundScreen));
+    for (final digit in '${state.questions.first.answer}'.split('')) {
+      await tap(tester, digit);
+    }
+    await tester.ensureVisible(find.byIcon(Icons.check));
+    await tester.tap(find.byIcon(Icons.check));
+    await tester.pump();
+    expect(find.text('Tap to skip'), findsOneWidget);
+    expect(find.text('0 - 0'), findsOneWidget);
+    await tester.pump(Shot.duration * .7);
+    expect(find.text('GOAL!'), findsWidgets);
+    await tester.tap(find.text('Tap to skip'));
+    await tester.pump();
+    expect(find.text('Tap to skip'), findsNothing);
+    expect(find.text('Next'), findsOneWidget);
+    await tester.pumpAndSettle();
   });
 }

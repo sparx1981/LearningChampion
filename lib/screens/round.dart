@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +7,7 @@ import '../league.dart';
 import '../players.dart';
 import '../questions.dart';
 import '../sfx.dart';
+import '../shot.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -41,7 +41,7 @@ class RoundScreen extends StatefulWidget {
 }
 
 class RoundScreenState extends State<RoundScreen>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   late final Random _random = widget.random ?? Random();
   late final List<Question> questions;
   late final AnimationController _timer;
@@ -62,7 +62,9 @@ class RoundScreenState extends State<RoundScreen>
       ? starSaves(widget.store.rating, _season.ratingOf(_season.opponent))
       : 0;
   bool _starSaved = false;
-  Timer? _resultSound;
+  late final AnimationController _replay;
+  bool _replaying = false;
+  double _heard = 0;
   List<String> _newBadges = const [];
 
   bool get _isMatch => widget.kind == RoundKind.match;
@@ -87,7 +89,35 @@ class RoundScreenState extends State<RoundScreen>
       ..addStatusListener((status) {
         if (status == AnimationStatus.completed && _open) _submit();
       });
+    _replay = AnimationController(vsync: this, duration: Shot.duration)
+      ..addListener(_replaySounds)
+      ..addStatusListener((status) {
+        if (status == AnimationStatus.completed) _endReplay();
+      });
     WidgetsBinding.instance.addObserver(this);
+  }
+
+  /// Plays the kick and the result as the replay reaches them.
+  void _replaySounds() {
+    bool passed(double moment) => _heard < moment && _replay.value >= moment;
+    if (passed(Shot.kickAt)) Sfx.play(Sound.kick);
+    if (passed(Shot.arriveAt)) {
+      final good = _correct! || _starSaved;
+      Sfx.play(
+        _attacking && _correct!
+            ? Sound.cheer
+            : good
+            ? Sound.kick
+            : Sound.aww,
+      );
+    }
+    _heard = _replay.value;
+  }
+
+  void _endReplay() {
+    if (!_replaying) return;
+    _replay.stop();
+    setState(() => _replaying = false);
   }
 
   @override
@@ -101,7 +131,7 @@ class RoundScreenState extends State<RoundScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer.dispose();
-    _resultSound?.cancel();
+    _replay.dispose();
     Music.inRound = false;
     super.dispose();
   }
@@ -146,24 +176,28 @@ class RoundScreenState extends State<RoundScreen>
       Sfx.play(correct ? Sound.coin : Sound.aww);
       return;
     }
-    // Hear the result as the ball arrives.
-    final result = _attacking && correct
-        ? Sound.cheer
-        : !_attacking && !correct && !_starSaved
-        ? Sound.aww
-        : null;
-    _resultSound = Timer(GoalScene.duration * GoalScene.runUp, () {
-      Sfx.play(Sound.kick);
-      if (result != null) {
-        _resultSound = Timer(const Duration(milliseconds: 450), () {
-          Sfx.play(result);
-        });
-      }
-    });
+    setState(() => _replaying = true);
+    _heard = 0;
+    _replay.forward(from: 0);
+  }
+
+  /// The penalty for the current question.
+  Shot _shot() {
+    final squad = widget.store.squad;
+    return Shot(
+      kickerKit: _attacking ? _kit : _rivalKit,
+      keeperKit: _attacking ? _rivalKit : _kit,
+      kickerName: _attacking ? squad.last.name : 'Rivals',
+      kickerNumber: _attacking ? squad.last.number : 9,
+      keeperNumber: _attacking ? 1 : squad.first.number,
+      goal:
+          _correct != null &&
+          (_attacking ? _correct! : !_correct! && !_starSaved),
+      toRight: (_index ~/ 2 + _index).isEven,
+    );
   }
 
   Future<void> _next() async {
-    _resultSound?.cancel();
     if (_index + 1 < questions.length) {
       setState(() {
         _index++;
@@ -206,24 +240,25 @@ class RoundScreenState extends State<RoundScreen>
     if (!_ready) return _intro(title);
 
     final question = questions[_index];
-    return Screen(
+    final page = Screen(
       title: '$title  ${_index + 1}/${questions.length}',
-      overlay: _isMatch && _attacking && _correct == true
-          ? Confetti(key: ValueKey(_index), delay: .3)
-          : null,
       children: [
         if (_isMatch) ...[
           _scoreboard(),
           const SizedBox(height: 6),
-          GoalScene(
-            keeper: _attacking ? _rivalKit : _kit,
-            kicker: _attacking ? _kit : _rivalKit,
-            shot: _index,
-            outcome: _correct == null
-                ? null
-                : _attacking
-                ? _correct
-                : !_correct! && !_starSaved,
+          ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: SizedBox(
+              height: 150,
+              // Before the answer, a waiting scene; after it, the result.
+              child: CustomPaint(
+                painter: ShotPainter(
+                  _shot(),
+                  _correct == null ? 0 : 1,
+                  compact: true,
+                ),
+              ),
+            ),
           ),
           const SizedBox(height: 6),
         ],
@@ -260,7 +295,38 @@ class RoundScreenState extends State<RoundScreen>
         if (_correct == null) _keypad() else ..._feedback(question),
       ],
     );
+    return Stack(
+      children: [
+        page,
+        if (_replaying)
+          Positioned.fill(
+            child: ShotReplay(
+              animation: _replay,
+              shot: _shot(),
+              banner: _message().toUpperCase(),
+              good: _correct! || _starSaved,
+              score: (_scoreText(before: true), _scoreText()),
+              onSkip: _endReplay,
+            ),
+          ),
+      ],
+    );
   }
+
+  String _scoreText({bool before = false}) {
+    final goal = before && _shot().goal ? 1 : 0;
+    return '${_goalsFor - (_attacking ? goal : 0)} - '
+        '${_goalsAgainst - (_attacking ? 0 : goal)}';
+  }
+
+  String _message() => switch ((_isMatch, _attacking, _correct!)) {
+    (false, _, true) => 'Correct!',
+    (false, _, false) => 'Not this time.',
+    (true, true, true) => 'GOAL!',
+    (true, true, false) => 'Saved!',
+    (true, false, true) => 'Great save!',
+    (true, false, false) => _starSaved ? '⭐ Star save!' : 'They scored.',
+  };
 
   Widget _intro(String title) => Screen(
     title: title,
@@ -325,7 +391,7 @@ class RoundScreenState extends State<RoundScreen>
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: _score(),
+          child: Text(_scoreText(), style: headline.copyWith(color: gold)),
         ),
         Expanded(
           child: Text(_rival, style: body, overflow: TextOverflow.ellipsis),
@@ -333,26 +399,6 @@ class RoundScreenState extends State<RoundScreen>
       ],
     ),
   );
-
-  /// Keeps the old score on the board until the ball arrives.
-  Widget _score() {
-    final goal =
-        _correct != null &&
-        (_attacking ? _correct! : !_correct! && !_starSaved);
-    return TweenAnimationBuilder<double>(
-      key: ValueKey('score-$_index-${_correct != null}'),
-      tween: Tween(begin: 0, end: 1),
-      duration: goal ? GoalScene.duration * .9 : Duration.zero,
-      builder: (_, t, _) {
-        final pending = goal && t < 1 ? 1 : 0;
-        return Text(
-          '${_goalsFor - (_attacking ? pending : 0)} - '
-          '${_goalsAgainst - (_attacking ? 0 : pending)}',
-          style: headline.copyWith(color: gold),
-        );
-      },
-    );
-  }
 
   Widget _keypad() => Column(
     children: [
@@ -402,28 +448,19 @@ class RoundScreenState extends State<RoundScreen>
 
   List<Widget> _feedback(Question question) {
     final correct = _correct!;
-    final message = switch ((_isMatch, _attacking, correct)) {
-      (false, _, true) => 'Correct!',
-      (false, _, false) => 'Not this time.',
-      (true, true, true) => 'GOAL!',
-      (true, true, false) => 'Missed!',
-      (true, false, true) => 'Great save!',
-      (true, false, false) => _starSaved ? '⭐ Star save!' : 'They scored.',
-    };
+    final message = _message();
     return [
       TweenAnimationBuilder<double>(
         key: ValueKey('result-$_index'),
         tween: Tween(begin: 0, end: 1),
         duration: const Duration(milliseconds: 900),
-        curve: _isMatch
-            ? const Interval(.5, 1, curve: Curves.elasticOut)
-            : Curves.elasticOut,
+        curve: Curves.elasticOut,
         builder: (_, scale, child) =>
             Transform.scale(scale: scale, child: child),
         child: Text(
           message,
           style: headline.copyWith(
-            fontSize: message == 'GOAL!' ? 52 : 38,
+            fontSize: 38,
             color: correct || _starSaved ? lime : coral,
           ),
           textAlign: TextAlign.center,
