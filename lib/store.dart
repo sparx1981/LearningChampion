@@ -21,6 +21,9 @@ class Store {
   int get wins => _prefs.getInt('wins') ?? 0;
   int get played => _prefs.getInt('played') ?? 0;
   int get trophies => _prefs.getInt('trophies') ?? 0;
+  int get perfects => _prefs.getInt('perfects') ?? 0;
+  int get cleanSheets => _prefs.getInt('cleanSheets') ?? 0;
+  bool get musicOff => _prefs.getBool('musicOff') ?? false;
 
   String get clubName => _prefs.getString('club') ?? '$name FC';
   int get kit => _prefs.getInt('kit') ?? 0;
@@ -56,6 +59,11 @@ class Store {
 
   Future<void> setMuted(bool value) => _prefs.setBool('muted', value);
 
+  Future<void> setMusicOff(bool value) => _prefs.setBool('musicOff', value);
+
+  Future<void> recordPerfectTraining() =>
+      _prefs.setInt('perfects', perfects + 1);
+
   Future<void> addCoins(int amount) => _prefs.setInt('coins', coins + amount);
 
   /// Returns false if the player is already owned or costs too much.
@@ -80,6 +88,9 @@ class Store {
     current.playRound(scored, conceded, random ?? Random());
     await _prefs.setInt('played', played + 1);
     if (scored > conceded) await _prefs.setInt('wins', wins + 1);
+    if (scored > conceded && conceded == 0) {
+      await _prefs.setInt('cleanSheets', cleanSheets + 1);
+    }
     if (current.finished && current.position == 1) {
       await _prefs.setInt('trophies', trophies + 1);
     }

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../players.dart';
+import '../reveal.dart';
 import '../sfx.dart';
 import '../store.dart';
 import '../theme.dart';
@@ -39,7 +40,9 @@ class _MarketScreenState extends State<MarketScreen> {
     );
     if (yes != true || !await widget.store.sign(player)) return;
     Sfx.play(Sound.cheer);
-    if (mounted) setState(() => _signed = player);
+    if (!mounted) return;
+    setState(() => _signed = player);
+    await revealSigning(context, player, kits[widget.store.kit]);
   }
 
   @override
@@ -51,7 +54,6 @@ class _MarketScreenState extends State<MarketScreen> {
     return Screen(
       title: 'Transfers',
       actions: [Coins(store.coins), const SizedBox(width: 8)],
-      overlay: _signed == null ? null : Confetti(key: ValueKey(_signed!.name)),
       children: [
         Text(
           _signed == null

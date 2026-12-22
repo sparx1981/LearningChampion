@@ -8,6 +8,7 @@ import 'club.dart';
 import 'league.dart';
 import 'market.dart';
 import 'round.dart';
+import 'trophies.dart';
 import 'welcome.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -32,6 +33,12 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _toggleMusic() async {
+    await Music.setOff(!Music.off);
+    await widget.store.setMusicOff(Music.off);
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
@@ -42,6 +49,11 @@ class _HomeScreenState extends State<HomeScreen> {
       title: store.clubName,
       actions: [
         Coins(store.coins),
+        IconButton(
+          tooltip: Music.off ? 'Music on' : 'Music off',
+          icon: Icon(Music.off ? Icons.music_off : Icons.music_note),
+          onPressed: _toggleMusic,
+        ),
         IconButton(
           tooltip: Sfx.muted ? 'Sound on' : 'Sound off',
           icon: Icon(Sfx.muted ? Icons.volume_off : Icons.volume_up),
@@ -93,11 +105,25 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Text(season.finished ? 'Season over!' : 'Match day'),
         ),
         const SizedBox(height: 10),
-        GameButton(
-          color: sky,
-          onPressed: () =>
-              _open(RoundScreen(store: store, kind: RoundKind.training)),
-          child: const Text('Training'),
+        Row(
+          children: [
+            Expanded(
+              child: GameButton(
+                color: sky,
+                onPressed: () =>
+                    _open(RoundScreen(store: store, kind: RoundKind.training)),
+                child: const Text('Training'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: GameButton(
+                color: const Color(0xFFC9A6FF),
+                onPressed: () => _open(TrophiesScreen(store: store)),
+                child: const Text('Trophies'),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 10),
         Row(

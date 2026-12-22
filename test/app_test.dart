@@ -2,12 +2,15 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:learning_champion/badges.dart';
 import 'package:learning_champion/league.dart';
 import 'package:learning_champion/main.dart';
 import 'package:learning_champion/players.dart';
 import 'package:learning_champion/questions.dart';
 import 'package:learning_champion/screens/market.dart';
 import 'package:learning_champion/screens/round.dart';
+import 'package:learning_champion/screens/trophies.dart';
+import 'package:learning_champion/sfx.dart';
 import 'package:learning_champion/store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -85,6 +88,7 @@ void main() {
     await tester.pumpAndSettle();
     await playRound(tester, right: true);
     expect(find.text('You got 10 out of 10'), findsOneWidget);
+    expect(find.text('New badge: Ten out of ten!'), findsOneWidget);
     expect(store.coins, 10);
     await tap(tester, 'Back to the club');
     await tester.pumpAndSettle();
@@ -181,7 +185,34 @@ void main() {
     await tester.pumpAndSettle();
     await tap(tester, 'Sign');
     await tester.pumpAndSettle();
+    expect(find.text('NEW SIGNING!'), findsOneWidget);
+    await tap(tester, 'Brilliant!');
+    await tester.pumpAndSettle();
+    expect(find.text('NEW SIGNING!'), findsNothing);
     expect(store.owned, {'Ramsdale'});
     expect(store.coins, 10);
+  });
+
+  testWidgets('badges unlock and show in the cabinet', (tester) async {
+    final store = await freshStore();
+    expect(earnedBadges(store), isEmpty);
+    await store.recordMatch(3, 0, Random(1));
+    expect(earnedBadges(store), {'First whistle', 'Winner', 'Brick wall'});
+    await tester.pumpWidget(MaterialApp(home: TrophiesScreen(store: store)));
+    expect(find.text('3 of ${badges.length} badges'), findsOneWidget);
+  });
+
+  testWidgets('music stops during a round and returns after', (tester) async {
+    final store = await freshStore();
+    await store.savePlayer('Sam', 9);
+    expect(Music.shouldPlay, isTrue);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RoundScreen(store: store, kind: RoundKind.training),
+      ),
+    );
+    expect(Music.shouldPlay, isFalse);
+    await tester.pumpWidget(const SizedBox());
+    expect(Music.shouldPlay, isTrue);
   });
 }

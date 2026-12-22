@@ -232,13 +232,18 @@ class Coins extends StatelessWidget {
 
 /// One burst of confetti that falls and stops.
 class Confetti extends StatelessWidget {
-  const Confetti({super.key});
+  const Confetti({super.key, this.delay = 0});
+
+  /// Share of the animation to wait before the burst, from 0 to 1.
+  final double delay;
 
   @override
   Widget build(BuildContext context) => TweenAnimationBuilder<double>(
     tween: Tween(begin: 0, end: 1),
-    duration: const Duration(milliseconds: 2200),
-    builder: (_, t, _) => CustomPaint(painter: _ConfettiPainter(t)),
+    duration: const Duration(milliseconds: 2600),
+    curve: Interval(delay, 1),
+    builder: (_, t, _) =>
+        t == 0 ? const SizedBox() : CustomPaint(painter: _ConfettiPainter(t)),
   );
 }
 
@@ -271,59 +276,70 @@ class _ConfettiPainter extends CustomPainter {
   bool shouldRepaint(_ConfettiPainter old) => old.t != t;
 }
 
-/// The goal, keeper and ball. [outcome] is null until the answer is in.
+/// A penalty: the kicker runs up, the ball flies and the keeper dives.
 class GoalScene extends StatelessWidget {
   const GoalScene({
     super.key,
     required this.keeper,
+    required this.kicker,
     required this.shot,
     required this.outcome,
   });
 
-  final Kit keeper;
+  final Kit keeper, kicker;
 
-  /// Changes with each question so the ball animates afresh.
+  /// Changes with each question so the players animate afresh.
   final int shot;
 
-  /// True if the ball goes in.
+  /// True if the ball goes in, null until the answer is given.
   final bool? outcome;
+
+  /// The part of the animation spent running up to the ball.
+  static const runUp = .4;
+  static const duration = Duration(milliseconds: 1100);
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    height: 112,
+    height: 130,
     child: TweenAnimationBuilder<double>(
       key: ValueKey('$shot-$outcome'),
       tween: Tween(begin: 0, end: outcome == null ? 0 : 1),
-      duration: const Duration(milliseconds: 600),
-      curve: Curves.easeOut,
-      builder: (_, t, _) => CustomPaint(
-        painter: _GoalPainter(t, outcome),
-        child: Align(
-          // The keeper dives away from a goal and into a save.
-          alignment: Alignment(
-            outcome == null ? 0 : t * (outcome! ? -.45 : .4),
-            .2,
+      duration: duration,
+      builder: (_, t, _) {
+        final run = (t / runUp).clamp(0.0, 1.0);
+        final flight = Curves.easeOut.transform(
+          ((t - runUp) / (1 - runUp)).clamp(0.0, 1.0),
+        );
+        return CustomPaint(
+          painter: _GoalPainter(run, flight, outcome, kicker),
+          child: Align(
+            // The keeper dives away from a goal and into a save.
+            alignment: Alignment(
+              outcome == null ? 0 : flight * (outcome! ? -.45 : .4),
+              -.2,
+            ),
+            child: Transform.rotate(
+              angle: outcome == null ? 0 : flight * (outcome! ? -.9 : .9),
+              child: Shirt(kit: keeper, number: 1, size: 50),
+            ),
           ),
-          child: Transform.rotate(
-            angle: outcome == null ? 0 : t * (outcome! ? -.9 : .9),
-            child: Shirt(kit: keeper, number: 1, size: 54),
-          ),
-        ),
-      ),
+        );
+      },
     ),
   );
 }
 
 class _GoalPainter extends CustomPainter {
-  _GoalPainter(this.t, this.outcome);
+  _GoalPainter(this.run, this.flight, this.outcome, this.kicker);
 
-  final double t;
+  final double run, flight;
   final bool? outcome;
+  final Kit kicker;
 
   @override
   void paint(Canvas canvas, Size size) {
     final w = min(size.width, 300.0);
-    final goal = Rect.fromLTWH((size.width - w) / 2, 6, w, size.height - 30);
+    final goal = Rect.fromLTWH((size.width - w) / 2, 6, w, size.height - 48);
     canvas.drawRect(
       Rect.fromLTWH(0, goal.bottom, size.width, size.height - goal.bottom),
       Paint()..color = grass,
@@ -345,16 +361,18 @@ class _GoalPainter extends CustomPainter {
     canvas.drawLine(goal.topLeft, goal.bottomLeft, post);
     canvas.drawLine(goal.topRight, goal.bottomRight, post);
 
-    final start = Offset(size.width / 2, size.height - 12);
+    final start = Offset(size.width / 2, size.height - 14);
+    _player(canvas, Offset(start.dx - 16 - (1 - run) * 90, size.height - 4));
+
     final end = outcome == false
         ? Offset(goal.center.dx + w * .2, goal.center.dy + 6)
         : Offset(goal.right - 30, goal.top + 20);
-    final ball = Offset.lerp(start, end, t)!;
-    final r = 12 - 3 * t;
+    final ball = Offset.lerp(start, end, flight)!;
+    final r = 11 - 3 * flight;
     canvas.drawCircle(ball, r, Paint()..color = Colors.white);
     canvas.drawCircle(ball, r * .38, Paint()..color = ink);
     for (var i = 0; i < 5; i++) {
-      final a = i * 2 * pi / 5 + t * 6;
+      final a = i * 2 * pi / 5 + flight * 8;
       canvas.drawCircle(
         ball + Offset(cos(a), sin(a)) * r * .78,
         r * .18,
@@ -363,6 +381,47 @@ class _GoalPainter extends CustomPainter {
     }
   }
 
+  /// A small running figure standing on [feet].
+  void _player(Canvas canvas, Offset feet) {
+    // Legs swing while running, then the front one follows through.
+    final swing = run < 1 ? sin(run * pi * 6) * 9 : 10.0;
+    final leg = Paint()
+      ..color = Colors.white
+      ..strokeWidth = 5
+      ..strokeCap = StrokeCap.round;
+    final hip = feet - const Offset(0, 18);
+    canvas.drawLine(hip, feet + Offset(-swing, 0), leg);
+    canvas.drawLine(hip, feet + Offset(swing, run < 1 ? 0 : -6), leg);
+    final chest = hip - const Offset(0, 11);
+    final arm = Paint()
+      ..color = kicker.main
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(chest, chest + Offset(12, 6 - swing * .5), arm);
+    canvas.drawLine(chest, chest + Offset(-12, 6 + swing * .5), arm);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: chest + const Offset(0, 2),
+          width: 15,
+          height: 20,
+        ),
+        const Radius.circular(5),
+      ),
+      Paint()..color = kicker.main,
+    );
+    canvas.drawRect(
+      Rect.fromCenter(center: hip, width: 15, height: 8),
+      Paint()..color = kicker.trim,
+    );
+    canvas.drawCircle(
+      chest - const Offset(0, 15),
+      7,
+      Paint()..color = const Color(0xFFFFD166),
+    );
+  }
+
   @override
-  bool shouldRepaint(_GoalPainter old) => old.t != t || old.outcome != outcome;
+  bool shouldRepaint(_GoalPainter old) =>
+      old.run != run || old.flight != flight || old.outcome != outcome;
 }

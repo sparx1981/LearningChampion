@@ -18,6 +18,11 @@ Future<void> main() async {
   final store = await Store.load();
   Sfx.muted = store.muted;
   await Sfx.init();
+  Music.off = store.musicOff;
+  await Music.init();
+  AppLifecycleListener(
+    onStateChange: (state) => Music.hidden = state != AppLifecycleState.resumed,
+  );
   runApp(LearningChampionApp(store: store));
 }
 

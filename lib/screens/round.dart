@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../badges.dart';
 import '../league.dart';
 import '../players.dart';
 import '../questions.dart';
@@ -60,6 +62,8 @@ class RoundScreenState extends State<RoundScreen>
       ? starSaves(widget.store.rating, _season.ratingOf(_season.opponent))
       : 0;
   bool _starSaved = false;
+  Timer? _resultSound;
+  List<String> _newBadges = const [];
 
   bool get _isMatch => widget.kind == RoundKind.match;
   bool get _attacking => _index.isEven;
@@ -68,6 +72,7 @@ class RoundScreenState extends State<RoundScreen>
   @override
   void initState() {
     super.initState();
+    Music.inRound = true;
     final facts = pickFacts(
       widget.store.age,
       questionsPerRound,
@@ -96,6 +101,8 @@ class RoundScreenState extends State<RoundScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer.dispose();
+    _resultSound?.cancel();
+    Music.inRound = false;
     super.dispose();
   }
 
@@ -135,18 +142,28 @@ class RoundScreenState extends State<RoundScreen>
         if (_isMatch && !_attacking && !_starSaved) _goalsAgainst++;
       }
     });
-    Sfx.play(
-      !_isMatch
-          ? (correct ? Sound.coin : Sound.aww)
-          : _attacking && correct
-          ? Sound.cheer
-          : !_attacking && !correct && !_starSaved
-          ? Sound.aww
-          : Sound.kick,
-    );
+    if (!_isMatch) {
+      Sfx.play(correct ? Sound.coin : Sound.aww);
+      return;
+    }
+    // Hear the result as the ball arrives.
+    final result = _attacking && correct
+        ? Sound.cheer
+        : !_attacking && !correct && !_starSaved
+        ? Sound.aww
+        : null;
+    _resultSound = Timer(GoalScene.duration * GoalScene.runUp, () {
+      Sfx.play(Sound.kick);
+      if (result != null) {
+        _resultSound = Timer(const Duration(milliseconds: 450), () {
+          Sfx.play(result);
+        });
+      }
+    });
   }
 
   Future<void> _next() async {
+    _resultSound?.cancel();
     if (_index + 1 < questions.length) {
       setState(() {
         _index++;
@@ -170,10 +187,16 @@ class RoundScreenState extends State<RoundScreen>
       _earned = _right + bonus;
     });
     Sfx.play(_isMatch && won ? Sound.cheer : Sound.coin);
+    final before = earnedBadges(widget.store);
     await widget.store.addCoins(_earned);
+    if (!_isMatch && _right == questions.length) {
+      await widget.store.recordPerfectTraining();
+    }
     if (_isMatch) {
       await widget.store.recordMatch(_goalsFor, _goalsAgainst);
     }
+    final fresh = earnedBadges(widget.store).difference(before).toList();
+    if (mounted) setState(() => _newBadges = fresh);
   }
 
   @override
@@ -186,7 +209,7 @@ class RoundScreenState extends State<RoundScreen>
     return Screen(
       title: '$title  ${_index + 1}/${questions.length}',
       overlay: _isMatch && _attacking && _correct == true
-          ? Confetti(key: ValueKey(_index))
+          ? Confetti(key: ValueKey(_index), delay: .3)
           : null,
       children: [
         if (_isMatch) ...[
@@ -194,6 +217,7 @@ class RoundScreenState extends State<RoundScreen>
           const SizedBox(height: 6),
           GoalScene(
             keeper: _attacking ? _rivalKit : _kit,
+            kicker: _attacking ? _kit : _rivalKit,
             shot: _index,
             outcome: _correct == null
                 ? null
@@ -301,10 +325,7 @@ class RoundScreenState extends State<RoundScreen>
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: Text(
-            '$_goalsFor - $_goalsAgainst',
-            style: headline.copyWith(color: gold),
-          ),
+          child: _score(),
         ),
         Expanded(
           child: Text(_rival, style: body, overflow: TextOverflow.ellipsis),
@@ -312,6 +333,26 @@ class RoundScreenState extends State<RoundScreen>
       ],
     ),
   );
+
+  /// Keeps the old score on the board until the ball arrives.
+  Widget _score() {
+    final goal =
+        _correct != null &&
+        (_attacking ? _correct! : !_correct! && !_starSaved);
+    return TweenAnimationBuilder<double>(
+      key: ValueKey('score-$_index-${_correct != null}'),
+      tween: Tween(begin: 0, end: 1),
+      duration: goal ? GoalScene.duration * .9 : Duration.zero,
+      builder: (_, t, _) {
+        final pending = goal && t < 1 ? 1 : 0;
+        return Text(
+          '${_goalsFor - (_attacking ? pending : 0)} - '
+          '${_goalsAgainst - (_attacking ? 0 : pending)}',
+          style: headline.copyWith(color: gold),
+        );
+      },
+    );
+  }
 
   Widget _keypad() => Column(
     children: [
@@ -370,13 +411,23 @@ class RoundScreenState extends State<RoundScreen>
       (true, false, false) => _starSaved ? '⭐ Star save!' : 'They scored.',
     };
     return [
-      Text(
-        message,
-        style: headline.copyWith(
-          fontSize: 38,
-          color: correct || _starSaved ? lime : coral,
+      TweenAnimationBuilder<double>(
+        key: ValueKey('result-$_index'),
+        tween: Tween(begin: 0, end: 1),
+        duration: const Duration(milliseconds: 900),
+        curve: _isMatch
+            ? const Interval(.5, 1, curve: Curves.elasticOut)
+            : Curves.elasticOut,
+        builder: (_, scale, child) =>
+            Transform.scale(scale: scale, child: child),
+        child: Text(
+          message,
+          style: headline.copyWith(
+            fontSize: message == 'GOAL!' ? 52 : 38,
+            color: correct || _starSaved ? lime : coral,
+          ),
+          textAlign: TextAlign.center,
         ),
-        textAlign: TextAlign.center,
       ),
       if (!correct) ...[
         const SizedBox(height: 8),
@@ -411,6 +462,15 @@ class RoundScreenState extends State<RoundScreen>
         const SizedBox(height: 10),
         Center(child: Coins(_earned, size: 36)),
         const SizedBox(height: 16),
+        for (final badge in _newBadges)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              'New badge: $badge!',
+              style: headline.copyWith(fontSize: 22, color: lime),
+              textAlign: TextAlign.center,
+            ),
+          ),
         Panel(
           child: Text(
             _missed.isEmpty

@@ -34,3 +34,46 @@ class Sfx {
     } catch (_) {}
   }
 }
+
+/// A looping tune for the menus. It stops during questions and when the app
+/// is out of sight.
+class Music {
+  static AudioPlayer? _player;
+  static bool off = false;
+  static bool _inRound = false;
+  static bool _hidden = false;
+
+  static Future<void> init() async {
+    try {
+      final player = AudioPlayer();
+      await player.setReleaseMode(ReleaseMode.loop);
+      await player.setVolume(.35);
+      await player.setSource(AssetSource('sounds/menu.wav'));
+      _player = player;
+      await _apply();
+    } catch (_) {}
+  }
+
+  static bool get shouldPlay => !off && !_inRound && !_hidden;
+
+  static set inRound(bool value) {
+    _inRound = value;
+    _apply();
+  }
+
+  static set hidden(bool value) {
+    _hidden = value;
+    _apply();
+  }
+
+  static Future<void> setOff(bool value) {
+    off = value;
+    return _apply();
+  }
+
+  static Future<void> _apply() async {
+    try {
+      await (shouldPlay ? _player?.resume() : _player?.pause());
+    } catch (_) {}
+  }
+}
