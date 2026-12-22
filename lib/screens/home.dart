@@ -2,12 +2,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../sfx.dart';
 import '../store.dart';
+import '../tour.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'club.dart';
 import 'league.dart';
 import 'market.dart';
 import 'round.dart';
+import 'squad.dart';
 import 'training.dart';
 import 'trophies.dart';
 import 'welcome.dart';
@@ -22,6 +24,69 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  // Where the coach points on the first visit.
+  final _coins = GlobalKey(),
+      _goal = GlobalKey(),
+      _match = GlobalKey(),
+      _training = GlobalKey(),
+      _transfers = GlobalKey(),
+      _squad = GlobalKey(),
+      _league = GlobalKey(),
+      _trophies = GlobalKey(),
+      _help = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.store.toured) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _tour());
+    }
+  }
+
+  Future<void> _tour() async {
+    if (!mounted) return;
+    await showTour(context, [
+      TourStep(
+        _coins,
+        'Coins',
+        'You get 1 coin for every right answer, in every mode. Winning a '
+            'match gives 10 more, and a draw 3.',
+      ),
+      TourStep(
+        _goal,
+        'Weekly goal',
+        'Get $rightForADay or more right on $weeklyGoal days each week to '
+            'win bonus coins and special players.',
+      ),
+      TourStep(
+        _match,
+        'Match day',
+        'Answer questions to score goals and make saves. Win to climb the '
+            'league.',
+      ),
+      TourStep(
+        _training,
+        'Training',
+        'Practise maths and English with no clock, or test your times '
+            'tables.',
+      ),
+      TourStep(_transfers, 'Transfers', 'Spend your coins on new players.'),
+      TourStep(
+        _squad,
+        'My squad',
+        'See every player you own. Your best five play in matches.',
+      ),
+      TourStep(
+        _league,
+        'League',
+        'See the table. Finish in the top two to move up.',
+      ),
+      TourStep(_trophies, 'Trophies', 'Your badges and league titles.'),
+      TourStep(_help, 'How to play', 'Tap here to hear all this again.'),
+    ]);
+    await widget.store.setToured();
+  }
+
   Future<void> _open(Widget screen) async {
     await Navigator.of(context)
         .push(MaterialPageRoute<void>(builder: (_) => screen));
@@ -49,7 +114,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return Screen(
       title: store.clubName,
       actions: [
-        Coins(store.coins),
+        KeyedSubtree(key: _coins, child: Coins(store.coins)),
         IconButton(
           tooltip: Music.off ? 'Music on' : 'Music off',
           icon: Icon(Music.off ? Icons.music_off : Icons.music_note),
@@ -94,8 +159,11 @@ class _HomeScreenState extends State<HomeScreen> {
             },
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 10),
+        KeyedSubtree(key: _goal, child: _goalPanel()),
+        const SizedBox(height: 10),
         GameButton(
+          key: _match,
           color: lime,
           height: 68,
           onPressed: () => _open(
@@ -110,6 +178,7 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             Expanded(
               child: GameButton(
+                key: _training,
                 color: sky,
                 onPressed: () => _open(TrainingScreen(store: store)),
                 child: const Text('Training'),
@@ -118,9 +187,10 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(width: 10),
             Expanded(
               child: GameButton(
-                color: const Color(0xFFC9A6FF),
-                onPressed: () => _open(TrophiesScreen(store: store)),
-                child: const Text('Trophies'),
+                key: _league,
+                color: coral,
+                onPressed: () => _open(LeagueScreen(store: store)),
+                child: const Text('League'),
               ),
             ),
           ],
@@ -130,6 +200,7 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             Expanded(
               child: GameButton(
+                key: _transfers,
                 onPressed: () => _open(MarketScreen(store: store)),
                 child: const Text('Transfers'),
               ),
@@ -137,9 +208,32 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(width: 10),
             Expanded(
               child: GameButton(
-                color: coral,
-                onPressed: () => _open(LeagueScreen(store: store)),
-                child: const Text('League'),
+                key: _squad,
+                color: const Color(0xFF7FE0C3),
+                onPressed: () => _open(SquadScreen(store: store)),
+                child: const Text('My squad'),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: GameButton(
+                key: _trophies,
+                color: const Color(0xFFC9A6FF),
+                onPressed: () => _open(TrophiesScreen(store: store)),
+                child: const Text('Trophies'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: GameButton(
+                key: _help,
+                color: const Color(0xFFE8ECFF),
+                onPressed: _tour,
+                child: const Text('How to play'),
               ),
             ),
           ],
@@ -161,6 +255,31 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
       ],
+    );
+  }
+
+  Widget _goalPanel() {
+    final days = widget.store.daysPlayed(DateTime.now());
+    return Semantics(
+      label: 'Weekly goal: $days of $weeklyGoal days',
+      excludeSemantics: true,
+      child: Panel(
+        padding: 8,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              days >= weeklyGoal ? 'Weekly goal done!  ' : 'This week  ',
+              style: body,
+            ),
+            for (var i = 0; i < weeklyGoal; i++)
+              Icon(
+                i < days ? Icons.check_circle : Icons.circle_outlined,
+                color: i < days ? lime : Colors.white54,
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

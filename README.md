@@ -2,7 +2,8 @@
 
 A football-themed Android learning game for children aged 7 to 12. See [the plan](docs/PLAN.md).
 
-So far: name and age entry, a club with its own kit, maths training in eleven topics (with levels),
+So far: name and age entry, a club with its own kit, maths and English training (with levels),
+a coach tour, a weekly learning goal, a squad page,
 a times tables speed test, matches,
 coins, player signings, a four-division league, a trophy cabinet and menu music.
 The penalty scene uses AI-painted art (four boys, picked at random, see

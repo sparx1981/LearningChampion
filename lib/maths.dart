@@ -1,8 +1,9 @@
 import 'dart:math';
 
+import 'english.dart';
 import 'questions.dart';
 
-/// The maths that is practised, beyond knowing the tables by heart.
+/// Everything that is practised.
 enum Topic {
   tables('Times tables'),
   addSubtract('Add and take away'),
@@ -14,11 +15,16 @@ enum Topic {
   money('Money'),
   shapes('Shapes and angles'),
   data('Tables and averages'),
-  patterns('Number patterns');
+  patterns('Number patterns'),
+  spelling('Spelling', english: true),
+  grammar('Grammar', english: true),
+  words('Word meanings', english: true),
+  reading('Reading', english: true);
 
-  const Topic(this.label);
+  const Topic(this.label, {this.english = false});
 
   final String label;
+  final bool english;
 }
 
 /// Level 1 is Year 4 work. Level 4 is two-step, test-style work.
@@ -30,7 +36,8 @@ const _clubs = ['Rovers', 'United', 'City', 'Athletic', 'Town', 'Wanderers'];
 
 /// A new question on [topic]. Times tables are built from facts instead, see
 /// [trainingQuestion] and [matchQuestion].
-Question mathsQuestion(Topic topic, int level, Random random) {
+Question questionFor(Topic topic, int level, Random random) {
+  if (topic.english) return englishQuestion(topic, level, random);
   final make = _Maker(topic, level.clamp(1, maxLevel), random);
   return switch (topic) {
     Topic.tables => matchQuestion(
@@ -48,6 +55,7 @@ Question mathsQuestion(Topic topic, int level, Random random) {
     Topic.shapes => make.shapes(),
     Topic.data => make.data(),
     Topic.patterns => make.patterns(),
+    _ => throw ArgumentError('$topic'),
   };
 }
 

@@ -3,6 +3,9 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:learning_champion/badges.dart';
+import 'package:learning_champion/english_words.dart';
+import 'package:learning_champion/passages.dart';
+import 'package:learning_champion/screens/squad.dart';
 import 'package:learning_champion/league.dart';
 import 'package:learning_champion/main.dart';
 import 'package:learning_champion/maths.dart';
@@ -104,15 +107,24 @@ void main() {
     await tap(tester, 'Save my club');
     await tester.pumpAndSettle();
     expect(find.text('Hi Sam!'), findsOneWidget);
+    // The coach explains the menu the first time.
+    expect(find.text('Coins'), findsOneWidget);
+    await tap(tester, 'Next');
+    await tester.pumpAndSettle();
+    expect(find.text('Weekly goal'), findsOneWidget);
+    await tap(tester, 'Skip');
+    await tester.pumpAndSettle();
+    expect(store.toured, isTrue);
 
     await tap(tester, 'Training');
     await tester.pumpAndSettle();
-    await tap(tester, 'Mixed maths');
+    await tap(tester, 'Mixed practice');
     await tester.pumpAndSettle();
     await playRound(tester, right: true);
     expect(find.text('You got 10 out of 10'), findsOneWidget);
     expect(find.text('New badge: Ten out of ten!'), findsOneWidget);
-    expect(store.coins, 10);
+    // 10 right answers, and 5 for playing today.
+    expect(store.coins, 15);
     await tap(tester, 'Back to the club');
     await tester.pumpAndSettle();
 
@@ -120,7 +132,7 @@ void main() {
     await tester.pumpAndSettle();
     await playRound(tester, right: true);
     expect(find.text('You won: 5 - 0'), findsOneWidget);
-    expect(store.coins, 30);
+    expect(store.coins, 35);
     expect(store.wins, 1);
     expect(store.season.round, 1);
     expect(store.season.rows.first.points, 3);
@@ -155,12 +167,12 @@ void main() {
     expect(find.text('Not this time.'), findsOneWidget);
   });
 
-  test('every maths question has one sensible answer', () {
+  test('every question has one sensible answer', () {
     final random = Random(7);
     for (final topic in Topic.values) {
       for (var level = 1; level <= maxLevel; level++) {
         for (var i = 0; i < 500; i++) {
-          final q = mathsQuestion(topic, level, random);
+          final q = questionFor(topic, level, random);
           final why = '$topic $level: ${q.prompt} -> ${q.answer} ${q.choices}';
           expect(q.explanation, isNotEmpty, reason: why);
           final choices = q.choices;
@@ -198,7 +210,7 @@ void main() {
   test('sums, money and clocks are written correctly', () {
     final random = Random(3);
     for (var i = 0; i < 500; i++) {
-      final q = mathsQuestion(Topic.addSubtract, 1 + i % 3, random);
+      final q = questionFor(Topic.addSubtract, 1 + i % 3, random);
       final sum = RegExp(r'^([\d,]+) ([+−]) ([\d,]+) = \?$')
           .firstMatch(q.prompt);
       if (sum == null) continue;
@@ -212,6 +224,83 @@ void main() {
       ['12:00', '1:05', '12:05'],
     );
     expect(grouped(1234567), '1,234,567');
+  });
+
+  test('English banks have no repeats and stories have four choices', () {
+    for (final bank in spellings) {
+      for (final entry in bank) {
+        expect(entry.split(' ').toSet(), hasLength(4), reason: entry);
+      }
+      expect(bank.toSet(), hasLength(bank.length));
+    }
+    for (final level in grammar) {
+      for (final (prompt, choices, _) in level) {
+        final all = choices.split('|');
+        expect(all.toSet(), hasLength(all.length), reason: prompt);
+      }
+    }
+    for (final level in wordMeanings) {
+      for (final (word, _, choices) in level) {
+        expect(choices.split(' ').toSet(), hasLength(4), reason: word);
+      }
+    }
+    for (final level in passages) {
+      for (final story in level) {
+        expect(story.questions, hasLength(4), reason: story.title);
+        for (final (prompt, choices, _) in story.questions) {
+          expect(choices.split('|').toSet(), hasLength(4), reason: prompt);
+        }
+      }
+    }
+  });
+
+  test('the weekly goal pays out once a day and brings a star', () async {
+    final store = await freshStore();
+    // Monday 4 January 2027.
+    DateTime day(int d) => DateTime(2027, 1, d, 17);
+    expect((await store.recordPlay(day(4)))!.coins, dayCoins);
+    expect(await store.recordPlay(day(4)), isNull);
+    await store.recordPlay(day(5));
+    await store.recordPlay(day(7));
+    final reward = (await store.recordPlay(day(10)))!;
+    expect(reward.goalMet, isTrue);
+    expect(reward.player!.name, 'Blaze');
+    expect(store.squad.last.name, 'Blaze');
+    expect(store.coins, 4 * dayCoins + goalCoins);
+    expect(store.goodWeeks, 1);
+    // A new week starts from nothing and keeps what was won.
+    expect(store.daysPlayed(day(11)), 0);
+    expect(store.owned, contains('Blaze'));
+    expect(earnedBadges(store), contains('Goal getter'));
+    expect(earnedBadges(store), isNot(contains('New signing')));
+  });
+
+  testWidgets('reading practice shows the story with its questions', (
+    tester,
+  ) async {
+    final store = await freshStore();
+    await store.savePlayer('Sam', 9);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RoundScreen(
+          store: store,
+          kind: RoundKind.training,
+          topic: Topic.reading,
+        ),
+      ),
+    );
+    await playRound(tester, right: true);
+    expect(find.text('You got 8 out of 8'), findsOneWidget);
+  });
+
+  testWidgets('my squad lists owned and locked players', (tester) async {
+    final store = await freshStore();
+    await store.savePlayer('Sam', 9);
+    await store.addCoins(100);
+    await store.sign(transferMarket.first);
+    await tester.pumpWidget(MaterialApp(home: SquadScreen(store: store)));
+    expect(find.text('6 players'), findsOneWidget);
+    expect(find.text('Blaze'), findsOneWidget);
   });
 
   test('a topic gets harder with success and easier with mistakes', () async {

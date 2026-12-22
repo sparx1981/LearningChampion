@@ -11,6 +11,7 @@ class Question {
     required this.explanation,
     this.choices,
     this.fact,
+    this.passage,
   });
 
   final Topic topic;
@@ -23,6 +24,12 @@ class Question {
 
   /// The times table fact being practised, if this is one.
   final (int, int)? fact;
+
+  /// A story to read first.
+  final String? passage;
+
+  /// Tells two questions apart, even when the wording matches.
+  String get key => '$prompt|$answer|$passage';
 }
 
 String factKeyFor(int a, int b) => '${min(a, b)}x${max(a, b)}';

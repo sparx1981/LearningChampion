@@ -27,6 +27,36 @@ class _TrainingScreenState extends State<TrainingScreen> {
     if (mounted) setState(() {});
   }
 
+  Widget _topicButton(Topic topic) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: GameButton(
+      color: const Color(0xFFE8ECFF),
+      onPressed: () => _play(RoundKind.training, topic),
+      child: Row(
+        children: [
+          Expanded(child: Text(topic.label)),
+          // Tables are tracked fact by fact, so they have no level.
+          if (topic != Topic.tables)
+            Semantics(
+              label: 'Level ${widget.store.level(topic)}',
+              child: Row(
+                children: [
+                  for (var i = 1; i <= maxLevel; i++)
+                    Icon(
+                      i <= widget.store.level(topic)
+                          ? Icons.star
+                          : Icons.star_border,
+                      size: 18,
+                      color: const Color(0xFFB57B00),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) => Screen(
     title: 'Training',
@@ -35,7 +65,7 @@ class _TrainingScreenState extends State<TrainingScreen> {
         color: lime,
         height: 68,
         onPressed: () => _play(RoundKind.training),
-        child: const Text('Mixed maths'),
+        child: const Text('Mixed practice'),
       ),
       const SizedBox(height: 10),
       GameButton(
@@ -50,36 +80,18 @@ class _TrainingScreenState extends State<TrainingScreen> {
         textAlign: TextAlign.center,
       ),
       const SizedBox(height: 8),
-      for (final topic in Topic.values)
+      for (final english in [false, true]) ...[
         Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: GameButton(
-            color: const Color(0xFFE8ECFF),
-            onPressed: () => _play(RoundKind.training, topic),
-            child: Row(
-              children: [
-                Expanded(child: Text(topic.label)),
-                // Tables are tracked fact by fact, so they have no level.
-                if (topic != Topic.tables)
-                  Semantics(
-                    label: 'Level ${widget.store.level(topic)}',
-                    child: Row(
-                      children: [
-                        for (var i = 1; i <= maxLevel; i++)
-                          Icon(
-                            i <= widget.store.level(topic)
-                                ? Icons.star
-                                : Icons.star_border,
-                            size: 18,
-                            color: const Color(0xFFB57B00),
-                          ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Text(
+            english ? 'English' : 'Maths',
+            style: headline.copyWith(fontSize: 22),
+            textAlign: TextAlign.center,
           ),
         ),
+        for (final topic in Topic.values.where((t) => t.english == english))
+          _topicButton(topic),
+      ],
     ],
   );
 }

@@ -38,6 +38,15 @@ const starters = [
   Player('Lucky Lee', Position.forward, 50, 0, 9),
 ];
 
+/// Invented stars who cannot be bought. Each joins after that many weeks of
+/// meeting the learning goal.
+const specials = [
+  (1, Player('Blaze', Position.forward, 86, 0, 11)),
+  (3, Player('Comet', Position.midfielder, 89, 0, 7)),
+  (6, Player('Titan', Position.goalkeeper, 92, 0, 1)),
+  (10, Player('Maestro', Position.midfielder, 95, 0, 10)),
+];
+
 const transferMarket = [
   Player('Ramsdale', Position.goalkeeper, 68, 50, 13),
   Player('Hampton', Position.goalkeeper, 81, 130, 1),
@@ -58,12 +67,17 @@ const transferMarket = [
   Player('Kane', Position.forward, 91, 300, 9),
 ];
 
+/// Every player in the club.
+List<Player> clubPlayers(Set<String> owned) => [
+  ...starters,
+  ...transferMarket.where((p) => owned.contains(p.name)),
+  for (final (_, p) in specials)
+    if (owned.contains(p.name)) p,
+];
+
 /// The best player you own for each place in the team.
 List<Player> bestSquad(Set<String> owned) {
-  final available = [
-    ...starters,
-    ...transferMarket.where((p) => owned.contains(p.name)),
-  ]..sort((a, b) => b.rating - a.rating);
+  final available = clubPlayers(owned)..sort((a, b) => b.rating - a.rating);
   return [
     for (final position in squadShape)
       () {

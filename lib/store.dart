@@ -7,6 +7,28 @@ import 'league.dart';
 import 'maths.dart';
 import 'players.dart';
 
+/// Days to play each week to meet the learning goal.
+const weeklyGoal = 4;
+
+/// Right answers a round needs before the day counts.
+const rightForADay = 3;
+const dayCoins = 5;
+const goalCoins = 30;
+
+/// What the first round of a day earns on top.
+class DayReward {
+  const DayReward(this.coins, {this.goalMet = false, this.player});
+
+  final int coins;
+  final bool goalMet;
+  final Player? player;
+}
+
+String _date(DateTime d) => '${d.year}-${d.month}-${d.day}';
+
+String _monday(DateTime d) =>
+    _date(DateTime(d.year, d.month, d.day - (d.weekday - 1)));
+
 /// Everything the app remembers. It stays on the device.
 class Store {
   Store(this._prefs);
@@ -32,6 +54,43 @@ class Store {
   bool get muted => _prefs.getBool('muted') ?? false;
 
   Set<String> get owned => (_prefs.getStringList('owned') ?? []).toSet();
+  bool get toured => _prefs.getBool('toured') ?? false;
+  Future<void> setToured() => _prefs.setBool('toured', true);
+
+  /// Weeks in which the learning goal was met.
+  int get goodWeeks => _prefs.getInt('goodWeeks') ?? 0;
+
+  List<String> _daysThisWeek(DateTime now) =>
+      _prefs.getString('week') == _monday(now)
+      ? _prefs.getStringList('days') ?? []
+      : [];
+
+  int daysPlayed(DateTime now) => _daysThisWeek(now).length;
+
+  /// Notes that a round was finished. Returns null if today already counted.
+  Future<DayReward?> recordPlay(DateTime now) async {
+    final days = _daysThisWeek(now);
+    if (days.contains(_date(now))) return null;
+    final next = [...days, _date(now)];
+    await _prefs.setString('week', _monday(now));
+    await _prefs.setStringList('days', next);
+    if (next.length != weeklyGoal) {
+      await addCoins(dayCoins);
+      return const DayReward(dayCoins);
+    }
+    final weeks = goodWeeks + 1;
+    await _prefs.setInt('goodWeeks', weeks);
+    await addCoins(dayCoins + goalCoins);
+    Player? joined;
+    for (final (at, player) in specials) {
+      if (at == weeks && !owned.contains(player.name)) joined = player;
+    }
+    if (joined != null) {
+      await _prefs.setStringList('owned', [...owned, joined.name]);
+    }
+    return DayReward(dayCoins + goalCoins, goalMet: true, player: joined);
+  }
+
   List<Player> get squad => bestSquad(owned);
   int get rating => teamRating(squad);
 

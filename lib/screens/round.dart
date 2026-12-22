@@ -3,8 +3,10 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import '../badges.dart';
+import '../english.dart';
 import '../league.dart';
 import '../maths.dart';
+import '../passages.dart';
 import '../players.dart';
 import '../questions.dart';
 import '../sfx.dart';
@@ -30,7 +32,11 @@ Duration? timeLimit(RoundKind kind, Question question, int level) =>
       RoundKind.training => null,
       RoundKind.speed => const Duration(seconds: 6),
       RoundKind.match => Duration(
-        seconds: question.topic == Topic.tables ? 25 : (level < 3 ? 45 : 60),
+        seconds: question.passage != null
+            ? 120
+            : question.topic == Topic.tables
+            ? 25
+            : (level < 3 ? 45 : 60),
       ),
     };
 
@@ -89,6 +95,7 @@ class RoundScreenState extends State<RoundScreen>
   bool _replaying = false;
   double _heard = 0;
   List<String> _newBadges = const [];
+  DayReward? _reward;
 
   bool get _isMatch => widget.kind == RoundKind.match;
   bool get _attacking => _index.isEven;
@@ -113,17 +120,25 @@ class RoundScreenState extends State<RoundScreen>
 
   List<Question> _pickQuestions() {
     final only = widget.kind == RoundKind.speed ? Topic.tables : widget.topic;
+    if (only == Topic.reading && !_isMatch) return _stories();
     final List<Topic> topics;
     if (only != null) {
       topics = List.filled(questionsPerRound, only);
     } else {
-      // Two on the tables, and the rest each on a different kind of maths.
-      final others = [...Topic.values]..remove(Topic.tables);
-      others.shuffle(_random);
+      // Two on the tables, five other maths and three English.
+      final maths = [
+        for (final t in Topic.values)
+          if (!t.english && t != Topic.tables) t,
+      ]..shuffle(_random);
+      final english = [
+        for (final t in Topic.values)
+          if (t.english) t,
+      ]..shuffle(_random);
       topics = [
         Topic.tables,
         Topic.tables,
-        ...others.take(questionsPerRound - 2),
+        ...maths.take(5),
+        ...english.take(3),
       ]..shuffle(_random);
     }
     final facts = pickFacts(
@@ -142,15 +157,25 @@ class RoundScreenState extends State<RoundScreen>
     ];
   }
 
+  /// Two stories at the child's level, with all their questions.
+  List<Question> _stories() {
+    final level = widget.store.level(Topic.reading);
+    final stories = [...passages[level - 1]]..shuffle(_random);
+    return [
+      for (final story in stories.take(2)) ...passageQuestions(story, _random),
+    ];
+  }
+
   Question _tableQuestion((int, int) fact) => _isMatch
       ? matchQuestion(fact.$1, fact.$2, _random)
       : trainingQuestion(fact.$1, fact.$2);
 
   /// A question on [topic] that has not come up yet this round.
   Question _newQuestion(Topic topic, Set<String> asked) {
-    var question = mathsQuestion(topic, widget.store.level(topic), _random);
-    for (var tries = 0; tries < 20 && !asked.add(question.prompt); tries++) {
-      question = mathsQuestion(topic, widget.store.level(topic), _random);
+    Question make() => questionFor(topic, widget.store.level(topic), _random);
+    var question = make();
+    for (var tries = 0; tries < 30 && !asked.add(question.key); tries++) {
+      question = make();
     }
     return question;
   }
@@ -329,8 +354,16 @@ class RoundScreenState extends State<RoundScreen>
     if (_isMatch) {
       await widget.store.recordMatch(_goalsFor, _goalsAgainst);
     }
+    final reward = _right >= rightForADay
+        ? await widget.store.recordPlay(DateTime.now())
+        : null;
     final fresh = earnedBadges(widget.store).difference(before).toList();
-    if (mounted) setState(() => _newBadges = fresh);
+    if (mounted) {
+      setState(() {
+        _newBadges = fresh;
+        _reward = reward;
+      });
+    }
   }
 
   @override
@@ -345,11 +378,11 @@ class RoundScreenState extends State<RoundScreen>
 
     final question = questions[_index];
     final page = Screen(
+      key: ValueKey(_index),
       title: '$title  ${_index + 1}/${questions.length}',
       children: [
-        if (_isMatch) ...[
-          _scoreboard(),
-          const SizedBox(height: 6),
+        if (_isMatch) ...[_scoreboard(), const SizedBox(height: 6)],
+        if (_isMatch && question.passage == null) ...[
           ClipRRect(
             borderRadius: BorderRadius.circular(16),
             child: SizedBox(
@@ -378,6 +411,10 @@ class RoundScreenState extends State<RoundScreen>
               ),
             ),
           ),
+          const SizedBox(height: 8),
+        ],
+        if (question.passage case final passage?) ...[
+          Panel(padding: 12, child: Text(passage, style: body)),
           const SizedBox(height: 8),
         ],
         Panel(
@@ -478,8 +515,8 @@ class RoundScreenState extends State<RoundScreen>
               '10 times tables. You have 6 seconds for each one. Type the '
                   'answer and press the tick.',
             RoundKind.training =>
-              '10 questions and no clock. Take your time and think it '
-                  'through.',
+              '${questions.length} questions and no clock. Take your time and '
+                  'think it through.',
           },
           style: body,
           textAlign: TextAlign.center,
@@ -633,6 +670,22 @@ class RoundScreenState extends State<RoundScreen>
         const SizedBox(height: 10),
         Center(child: Coins(_earned, size: 36)),
         const SizedBox(height: 16),
+        if (_reward case final reward?) ...[
+          Text(
+            reward.goalMet
+                ? 'Weekly goal reached! +${reward.coins} coins'
+                : 'Played today! +${reward.coins} coins',
+            style: headline.copyWith(fontSize: 22, color: gold),
+            textAlign: TextAlign.center,
+          ),
+          if (reward.player case final player?)
+            Text(
+              '${player.name} has joined your squad!',
+              style: headline.copyWith(fontSize: 22, color: sky),
+              textAlign: TextAlign.center,
+            ),
+          const SizedBox(height: 10),
+        ],
         for (final badge in _newBadges)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),

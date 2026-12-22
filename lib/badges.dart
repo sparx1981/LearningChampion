@@ -39,10 +39,16 @@ final badges = [
     (s) => s.cleanSheets >= 1,
   ),
   AwardBadge(
+    'Goal getter',
+    'Meet your weekly learning goal',
+    Icons.calendar_month,
+    (s) => s.goodWeeks >= 1,
+  ),
+  AwardBadge(
     'New signing',
     'Sign a player',
     Icons.person_add,
-    (s) => s.owned.isNotEmpty,
+    (s) => transferMarket.any((p) => s.owned.contains(p.name)),
   ),
   AwardBadge(
     'Golden team',
