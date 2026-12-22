@@ -36,8 +36,13 @@ const _clubs = ['Rovers', 'United', 'City', 'Athletic', 'Town', 'Wanderers'];
 
 /// A new question on [topic]. Times tables are built from facts instead, see
 /// [trainingQuestion] and [matchQuestion].
-Question questionFor(Topic topic, int level, Random random) {
-  if (topic.english) return englishQuestion(topic, level, random);
+Question questionFor(
+  Topic topic,
+  int level,
+  Random random, [
+  List<String> seen = const [],
+]) {
+  if (topic.english) return englishQuestion(topic, level, random, seen);
   final make = _Maker(topic, level.clamp(1, maxLevel), random);
   return switch (topic) {
     Topic.tables => matchQuestion(

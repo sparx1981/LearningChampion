@@ -12,6 +12,7 @@ class Question {
     this.choices,
     this.fact,
     this.passage,
+    this.id,
   });
 
   final Topic topic;
@@ -27,6 +28,9 @@ class Question {
 
   /// A story to read first.
   final String? passage;
+
+  /// Which bank entry this came from, so fresh ones can be chosen first.
+  final String? id;
 
   /// Tells two questions apart, even when the wording matches.
   String get key => '$prompt|$answer|$passage';

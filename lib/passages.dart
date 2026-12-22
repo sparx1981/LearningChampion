@@ -1,6 +1,11 @@
 /// Short original stories with questions. The people in them are invented.
 library;
 
+import 'content/stories1.dart';
+import 'content/stories2.dart';
+import 'content/stories3.dart';
+import 'content/stories4.dart';
+
 class Passage {
   const Passage(this.title, this.text, this.questions);
 
@@ -101,6 +106,7 @@ const passages = [
         ),
       ],
     ),
+    ...stories1,
   ],
   // Level 2
   [
@@ -193,6 +199,7 @@ const passages = [
         ),
       ],
     ),
+    ...stories2,
   ],
   // Level 3
   [
@@ -288,6 +295,7 @@ const passages = [
         ),
       ],
     ),
+    ...stories3,
   ],
   // Level 4
   [
@@ -386,5 +394,6 @@ const passages = [
         ),
       ],
     ),
+    ...stories4,
   ],
 ];

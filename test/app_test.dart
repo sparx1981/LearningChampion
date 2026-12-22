@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:learning_champion/badges.dart';
+import 'package:learning_champion/english.dart';
 import 'package:learning_champion/english_words.dart';
 import 'package:learning_champion/passages.dart';
 import 'package:learning_champion/screens/squad.dart';
@@ -231,20 +232,30 @@ void main() {
       for (final entry in bank) {
         expect(entry.split(' ').toSet(), hasLength(4), reason: entry);
       }
-      expect(bank.toSet(), hasLength(bank.length));
+      final right = [for (final entry in bank) entry.split(' ').first];
+      expect(right.toSet(), hasLength(right.length));
+      expect(bank.length, greaterThanOrEqualTo(75));
     }
     for (final level in grammar) {
       for (final (prompt, choices, _) in level) {
         final all = choices.split('|');
         expect(all.toSet(), hasLength(all.length), reason: prompt);
       }
+      expect(level.map(grammarId).toSet(), hasLength(level.length));
     }
     for (final level in wordMeanings) {
       for (final (word, _, choices) in level) {
         expect(choices.split(' ').toSet(), hasLength(4), reason: word);
       }
+      expect(level.map(wordId).toSet(), hasLength(level.length));
     }
+    final titles = [
+      for (final level in passages)
+        for (final story in level) story.title,
+    ];
+    expect(titles.toSet(), hasLength(titles.length));
     for (final level in passages) {
+      expect(level.length, greaterThanOrEqualTo(15));
       for (final story in level) {
         expect(story.questions, hasLength(4), reason: story.title);
         for (final (prompt, choices, _) in story.questions) {
@@ -252,6 +263,23 @@ void main() {
         }
       }
     }
+  });
+
+  test('nothing repeats until everything has been seen', () async {
+    final store = await freshStore();
+    final random = Random(5);
+    final bank = passages.first;
+    final told = <String>{};
+    for (var i = 0; i < bank.length ~/ 2; i++) {
+      for (final story in fresh(bank, storyId, store.seen, random, 2)) {
+        expect(told.add(story.title), isTrue);
+        await store.recordSeen(storyId(story));
+      }
+    }
+    // The one left over comes first, then old favourites.
+    final next = fresh(bank, storyId, store.seen, random, 2);
+    expect(told.contains(next.first.title), isFalse);
+    expect(next.toSet(), hasLength(2));
   });
 
   test('the weekly goal pays out once a day and brings a star', () async {

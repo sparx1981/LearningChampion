@@ -160,10 +160,14 @@ class RoundScreenState extends State<RoundScreen>
   /// Two stories at the child's level, with all their questions.
   List<Question> _stories() {
     final level = widget.store.level(Topic.reading);
-    final stories = [...passages[level - 1]]..shuffle(_random);
-    return [
-      for (final story in stories.take(2)) ...passageQuestions(story, _random),
-    ];
+    final stories = fresh(
+      passages[level - 1],
+      storyId,
+      widget.store.seen,
+      _random,
+      2,
+    );
+    return [for (final story in stories) ...passageQuestions(story, _random)];
   }
 
   Question _tableQuestion((int, int) fact) => _isMatch
@@ -172,7 +176,12 @@ class RoundScreenState extends State<RoundScreen>
 
   /// A question on [topic] that has not come up yet this round.
   Question _newQuestion(Topic topic, Set<String> asked) {
-    Question make() => questionFor(topic, widget.store.level(topic), _random);
+    Question make() => questionFor(
+      topic,
+      widget.store.level(topic),
+      _random,
+      widget.store.seen,
+    );
     var question = make();
     for (var tries = 0; tries < 30 && !asked.add(question.key); tries++) {
       question = make();
@@ -274,6 +283,7 @@ class RoundScreenState extends State<RoundScreen>
     final correct = question.choices == null
         ? int.tryParse(_typed) == int.parse(question.answer)
         : _typed == question.answer;
+    if (question.id case final id?) widget.store.recordSeen(id);
     final fact = question.fact;
     if (fact != null) {
       widget.store.recordAnswer(factKeyFor(fact.$1, fact.$2), correct);

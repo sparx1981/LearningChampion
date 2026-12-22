@@ -107,6 +107,12 @@ class Store {
     return raw == null ? {} : Map<String, int>.from(jsonDecode(raw) as Map);
   }
 
+  /// English bank entries already asked, oldest first.
+  List<String> get seen => _prefs.getStringList('seen') ?? [];
+
+  Future<void> recordSeen(String id) =>
+      _prefs.setStringList('seen', [...seen.where((s) => s != id), id]);
+
   /// Level and run of right (or, below zero, wrong) answers for each topic.
   Map<String, List<int>> get _skills {
     final raw = _prefs.getString('skills');

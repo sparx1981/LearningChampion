@@ -2,6 +2,12 @@
 /// (test style). In every entry the right answer comes first.
 library;
 
+import 'content/words.dart';
+
+import 'content/grammar.dart';
+
+import 'content/spelling.dart';
+
 const spellings = [
   [
     'answer answr anser ansewr',
@@ -25,6 +31,7 @@ const spellings = [
     'strength strenght strenth strengh',
     'surprise suprise surprize surpriz',
     'thought thort thougt thoght',
+    ...spelling1,
   ],
   [
     'accident acident accidant axident',
@@ -49,6 +56,7 @@ const spellings = [
     'position posision possition pozition',
     'separate seperate sepurate separete',
     'weight wieght waight weigt',
+    ...spelling2,
   ],
   [
     'accommodate accomodate acommodate accomadate',
@@ -74,6 +82,7 @@ const spellings = [
     'rhythm rythm rhythem rithm',
     'stomach stomack stumach stomache',
     'vegetable vegtable vegetible vegatable',
+    ...spelling3,
   ],
   [
     'aggressive agressive aggresive agresive',
@@ -97,6 +106,7 @@ const spellings = [
     'privilege priviledge privelege privilige',
     'sufficient sufficiant suficient sufficent',
     'thorough thorogh thourough thorugh',
+    ...spelling4,
   ],
 ];
 
@@ -170,6 +180,7 @@ const grammar = [
       'On Monday we play Leeds.|On monday we play Leeds.|on Monday we play Leeds.|On Monday we play leeds.',
       'Sentences, days and places start with capital letters.',
     ),
+    ...grammar1,
   ],
   [
     (
@@ -237,6 +248,7 @@ const grammar = [
       'After the match, we had tea.|We had tea after the match.|We had tea and cake.|The match was long.',
       'It starts by saying when, followed by a comma.',
     ),
+    ...grammar2,
   ],
   [
     (
@@ -299,6 +311,7 @@ const grammar = [
       'has|have|are having|having',
       '"Each" is singular.',
     ),
+    ...grammar3,
   ],
   [
     (
@@ -361,6 +374,7 @@ const grammar = [
       'I could have won.|I could of won.|I could off won.|I coulda have won.',
       '"Could have" is right; "could of" is a mishearing.',
     ),
+    ...grammar4,
   ],
 ];
 
@@ -383,6 +397,7 @@ const wordMeanings = [
     ('strong', false, 'weak tough large firm'),
     ('arrive', false, 'leave reach enter come'),
     ('easy', false, 'hard simple clear light'),
+    ...words1,
   ],
   [
     ('enormous', true, 'gigantic narrow modest faint'),
@@ -400,6 +415,7 @@ const wordMeanings = [
     ('calm', false, 'anxious peaceful still gentle'),
     ('permit', false, 'forbid allow offer invite'),
     ('shallow', false, 'deep narrow clear low'),
+    ...words2,
   ],
   [
     ('determined', true, 'resolute doubtful careless nervous'),
@@ -417,6 +433,7 @@ const wordMeanings = [
     ('scarce', false, 'plentiful rare precious limited'),
     ('timid', false, 'confident shy fearful meek'),
     ('temporary', false, 'permanent brief passing short'),
+    ...words3,
   ],
   [
     ('reluctant', true, 'unwilling keen relaxed honest'),
@@ -434,5 +451,6 @@ const wordMeanings = [
     ('vague', false, 'precise hazy faint doubtful'),
     ('hostile', false, 'friendly fierce angry cold'),
     ('mandatory', false, 'optional required urgent formal'),
+    ...words4,
   ],
 ];
