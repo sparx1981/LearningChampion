@@ -120,6 +120,27 @@ class RoundScreenState extends State<RoundScreen>
     setState(() => _replaying = false);
   }
 
+  bool _artLoaded = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Load the pictures before kick-off so nothing pops in mid-shot.
+    if (_artLoaded || !_isMatch) return;
+    _artLoaded = true;
+    final mine = widget.store.kit;
+    final theirs = (mine + _season.opponent) % kits.length;
+    for (final name in [
+      'stadium',
+      'ball',
+      for (final kit in [mine, theirs])
+        for (final pose in ['run', 'strike', 'cheer', 'ready', 'dive'])
+          '${pose}_$kit',
+    ]) {
+      precacheImage(AssetImage('assets/art/$name.webp'), context);
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Don't let the clock run while the app is out of sight.
@@ -184,12 +205,13 @@ class RoundScreenState extends State<RoundScreen>
   /// The penalty for the current question.
   Shot _shot() {
     final squad = widget.store.squad;
+    final mine = widget.store.kit;
+    final theirs = (mine + _season.opponent) % kits.length;
     return Shot(
-      kickerKit: _attacking ? _kit : _rivalKit,
-      keeperKit: _attacking ? _rivalKit : _kit,
+      kickerKit: _attacking ? mine : theirs,
+      keeperKit: _attacking ? theirs : mine,
       kickerName: _attacking ? squad.last.name : 'Rivals',
       kickerNumber: _attacking ? squad.last.number : 9,
-      keeperNumber: _attacking ? 1 : squad.first.number,
       goal:
           _correct != null &&
           (_attacking ? _correct! : !_correct! && !_starSaved),
@@ -249,14 +271,12 @@ class RoundScreenState extends State<RoundScreen>
           ClipRRect(
             borderRadius: BorderRadius.circular(16),
             child: SizedBox(
-              height: 150,
+              height: 170,
               // Before the answer, a waiting scene; after it, the result.
-              child: CustomPaint(
-                painter: ShotPainter(
-                  _shot(),
-                  _correct == null ? 0 : 1,
-                  compact: true,
-                ),
+              child: ShotScene(
+                shot: _shot(),
+                t: _correct == null ? 0 : 1,
+                compact: true,
               ),
             ),
           ),
