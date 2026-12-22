@@ -19,6 +19,7 @@ import 'package:learning_champion/screens/parent.dart';
 import 'package:learning_champion/screens/round.dart';
 import 'package:learning_champion/screens/trophies.dart';
 import 'package:learning_champion/sfx.dart';
+import 'package:learning_champion/spatial.dart';
 import 'package:learning_champion/shot.dart';
 import 'package:learning_champion/store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -365,7 +366,12 @@ void main() {
   testWidgets('picture puzzles can be played through', (tester) async {
     final store = await freshStore();
     await store.savePlayer('Sam', 9);
-    for (final topic in [Topic.pictures, Topic.turning]) {
+    for (final topic in [
+      Topic.pictures,
+      Topic.turning,
+      Topic.folding,
+      Topic.nets,
+    ]) {
       await tester.pumpWidget(const SizedBox());
       await tester.pumpWidget(
         MaterialApp(
@@ -520,6 +526,91 @@ void main() {
         expect(state.questions, hasLength(questionsPerRound));
       }
     }
+  });
+
+  test('folded paper opens out like a mirror', () {
+    expect(unfolded('l', [(2, 1)]), {(2, 1), (1, 1)});
+    expect(unfolded('r', [(0, 0)]), {(0, 0), (3, 0)});
+    expect(unfolded('lt', [(2, 3)]), {(2, 3), (1, 3), (2, 0), (1, 0)});
+    expect(unfolded('ll', [(3, 0)]), {(3, 0), (2, 0), (1, 0), (0, 0)});
+    final random = Random(2);
+    for (var i = 0; i < 800; i++) {
+      final q = questionFor(Topic.folding, 1 + i % 4, random);
+      final [folds, holes] = q.unfold!.split(':');
+      expect(q.answer, 'p:${holeText(unfolded(folds, holesFrom(holes)))}');
+      expect(q.choices!.toSet(), hasLength(4));
+      // Holes are only punched where there is paper.
+      final paper = foldSteps(folds).last;
+      for (final (x, y) in holesFrom(holes)) {
+        expect(x >= paper.x && x < paper.x + paper.w, isTrue);
+        expect(y >= paper.y && y < paper.y + paper.h, isTrue);
+      }
+    }
+  });
+
+  test('exactly the eleven real nets fold into a cube', () {
+    final random = Random(6);
+    final found = <String>{};
+    for (var i = 0; i < 20000; i++) {
+      final net = randomNet(random);
+      if (foldCube(net) == null) continue;
+      // Count turned and flipped copies once.
+      found.add(
+        ([
+          for (var q = 0; q < 4; q++) ...[
+            gridCode(turned(net, q)),
+            gridCode(turned(mirrored(net), q)),
+          ],
+        ]..sort()).first,
+      );
+    }
+    expect(found, hasLength(11));
+  });
+
+  test('only one cube or net is right', () {
+    final random = Random(8);
+    for (var i = 0; i < 800; i++) {
+      final level = 1 + i % 4;
+      final q = questionFor(Topic.nets, level, random);
+      expect(q.choices!.toSet(), hasLength(4));
+      if (level < 3) {
+        final cubes = q.choices!.where((c) {
+          final cells = holesFrom(c.substring(2));
+          return foldCube(cells) != null;
+        });
+        expect(cubes, [q.answer]);
+        continue;
+      }
+      final squares = [
+        for (final s in q.row!.single.substring(2).split(','))
+          [for (final v in s.split('.')) int.parse(v)],
+      ];
+      final faces = foldCube([for (final s in squares) (s[0], s[1])])!;
+      final square = {for (var k = 0; k < 6; k++) squares[k][2]: k};
+      final possible = q.choices!.where((c) {
+        final [t, f, r] = [
+          for (final m in c.substring(2).split('.')) square[int.parse(m)]!,
+        ];
+        return canShow(faces, t, f, r);
+      });
+      expect(possible, [q.answer]);
+    }
+  });
+
+  test('the worked cube examples are true', () {
+    // Ring and box sit two apart in the example net, so they are opposite.
+    final faces = foldCube([(1, 0), (0, 1), (1, 1), (2, 1), (1, 2), (1, 3)])!;
+    final marks = [4, 0, 1, 2, 3, 5];
+    final at = {for (var i = 0; i < 6; i++) marks[i]: faces[i]};
+    expect(at[0], (-at[2]!.$1, -at[2]!.$2, -at[2]!.$3));
+    expect(
+      canShow(faces, marks.indexOf(4), marks.indexOf(1), marks.indexOf(2)),
+      isTrue,
+    );
+    expect(
+      foldCube([(1, 0), (0, 1), (1, 1), (2, 1), (1, 2), (1, 3)]),
+      isNotNull,
+    );
   });
 
   test('nothing repeats until everything has been seen', () async {

@@ -9,6 +9,7 @@ import 'english.dart';
 import 'maths.dart';
 import 'puzzle_words.dart';
 import 'questions.dart';
+import 'spatial.dart';
 
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const _alphabetLine = 'A B C D E F G H I J K L M N O P Q R S T U V W X Y Z';
@@ -100,6 +101,8 @@ Question reasoningQuestion(
     Topic.pictures =>
       random.nextBool() ? make.nextPicture() : make.oddPicture(),
     Topic.turning => random.nextBool() ? make.turn() : make.mirror(),
+    Topic.folding => make.fold(),
+    Topic.nets => level < 3 ? make.netFold() : make.netCube(),
     _ => throw ArgumentError('$topic is not a reasoning puzzle'),
   };
 }
@@ -124,6 +127,7 @@ class _Puzzler {
     List<String>? row,
     bool drawn = false,
     String? id,
+    String? unfold,
   }) {
     final others = (wrong.toSet()..remove(answer)).toList()..shuffle(random);
     return Question(
@@ -136,6 +140,7 @@ class _Puzzler {
       row: row,
       drawn: drawn,
       id: id,
+      unfold: unfold,
     );
   }
 
@@ -403,6 +408,151 @@ class _Puzzler {
     );
   }
 
+  Question fold() {
+    final count = switch (level) {
+      1 => 1,
+      2 => between(1, 2),
+      3 => 2,
+      _ => between(2, 3),
+    };
+    // Folds alternate, or go the same way twice, while the paper is wide enough.
+    var folds = '';
+    var paper = fullPaper;
+    while (folds.length < count) {
+      final side = pick([
+        if (paper.w > 1) ...['l', 'r'],
+        if (paper.h > 1) ...['t', 'b'],
+      ]);
+      folds += side;
+      paper = folded(paper, side);
+    }
+    final most = min(paper.w * paper.h, level == 1 ? 1 : (count == 3 ? 1 : 2));
+    final punch = level == 1 ? 1 : between(1, most);
+    final spots = [
+      for (var x = paper.x; x < paper.x + paper.w; x++)
+        for (var y = paper.y; y < paper.y + paper.h; y++) (x, y),
+    ]..shuffle(random);
+    final holes = spots.take(punch).toList();
+    final open = unfolded(folds, holes);
+    String sheet(Set<(int, int)> h) => 'p:${holeText(h)}';
+    final answer = sheet(open);
+    // The mistakes a child might make.
+    final wrong = <String>{
+      sheet(holes.toSet()),
+      sheet({for (final (x, y) in open) (paperCells - 1 - x, y)}),
+      sheet({for (final (x, y) in open) (x, paperCells - 1 - y)}),
+      sheet(unfolded(folds.substring(folds.length - 1), holes)),
+      // Copied across without being flipped.
+      sheet({
+        for (final (x, y) in holes) ...[
+          (x, y),
+          ((x + 2) % paperCells, y),
+          if (count > 1) (x, (y + 2) % paperCells),
+        ],
+      }),
+    }..remove(answer);
+    while (wrong.length < 3) {
+      final extra = (random.nextInt(paperCells), random.nextInt(paperCells));
+      final other = open.contains(extra)
+          ? open.difference({extra})
+          : {...open, extra};
+      if (other.isNotEmpty) wrong.add(sheet(other));
+    }
+    final steps = foldSteps(folds);
+    String step(Paper p, String side, [List<(int, int)> h = const []]) =>
+        'q:${p.x}.${p.y}.${p.w}.${p.h}:$side:${holeText(h)}';
+    return make(
+      'fold',
+      'The paper is folded, then punched. What does it look like opened out?',
+      answer,
+      wrong.toList(),
+      'Open one fold at a time. Each hole appears again, the same distance the '
+          'other side of the fold.',
+      row: [
+        for (var i = 0; i < folds.length; i++) step(steps[i], folds[i]),
+        step(paper, '-', holes),
+      ],
+      drawn: true,
+      unfold: '$folds:${holeText(holes)}',
+    );
+  }
+
+  /// A net that does, or does not, fold into a cube.
+  Cells net({required bool cube, bool obvious = false}) {
+    while (true) {
+      final cells = randomNet(random);
+      if ((foldCube(cells) != null) != cube) continue;
+      // The easy wrong ones have a 2 by 2 block or a long straight run.
+      if (!cube && obvious != (hasBlock(cells) || longest(cells) > 4)) continue;
+      return cells;
+    }
+  }
+
+  Question netFold() {
+    final right = gridCode(net(cube: true));
+    final wrong = <String>{};
+    while (wrong.length < 3) {
+      wrong.add(gridCode(net(cube: false, obvious: level == 1)));
+    }
+    return make(
+      'netFold',
+      'Which one can be folded up to make a cube?',
+      right,
+      wrong.toList(),
+      'Fold the others and two squares land on the same side, so one side is '
+          'left open.',
+      drawn: true,
+    );
+  }
+
+  Question netCube() {
+    final cells = net(cube: true);
+    final faces = foldCube(cells)!;
+    final marks = [0, 1, 2, 3, 4, 5]..shuffle(random);
+    // Views are chosen by square, then drawn with that square's mark.
+    final views = [
+      for (var t = 0; t < 6; t++)
+        for (var f = 0; f < 6; f++)
+          for (var r = 0; r < 6; r++)
+            if (t != f && f != r && t != r) (t, f, r),
+    ];
+    bool real((int, int, int) v) => canShow(faces, v.$1, v.$2, v.$3);
+    bool opposite(int a, int b) =>
+        faces[a].$1 == -faces[b].$1 &&
+        faces[a].$2 == -faces[b].$2 &&
+        faces[a].$3 == -faces[b].$3;
+    bool hasOpposites((int, int, int) v) =>
+        opposite(v.$1, v.$2) || opposite(v.$2, v.$3) || opposite(v.$1, v.$3);
+    String cube((int, int, int) v) =>
+        'c:${marks[v.$1]}.${marks[v.$2]}.${marks[v.$3]}';
+    final answer = pick(views.where(real).toList());
+    final impossible = views.where(hasOpposites).toList()..shuffle(random);
+    final swapped = views.where((v) => !real(v) && !hasOpposites(v)).toList()
+      ..shuffle(random);
+    final wrong = [
+      // At the top level some are only wrong because they are back to front.
+      if (level > 3) ...swapped.take(2),
+      ...impossible,
+    ].take(3);
+    final pairs = <String>{
+      for (var a = 0; a < 6; a++)
+        for (var b = a + 1; b < 6; b++)
+          if (opposite(a, b))
+            '${markNames[marks[a]]} and ${markNames[marks[b]]}',
+    };
+    return make(
+      'netCube',
+      'Which cube can this net make?',
+      cube(answer),
+      [for (final v in wrong) cube(v)],
+      'Opposite sides can never be seen together: ${pairs.join(', ')}.',
+      row: [
+        'n:${[for (var i = 0; i < 6; i++) '${cells[i].$1}.${cells[i].$2}.${marks[i]}'].join(',')}',
+      ],
+      drawn: true,
+    );
+  }
+
   Question mirror() {
     final shape = oddShape(level < 3 ? 4 : 5, random);
     final flipped = mirrored(shape);
@@ -480,6 +630,32 @@ final examples = {
         'flipped over.',
     row: const ['g:0.0,0.1,0.2,1.2'],
     answer: gridCode(turned(const [(0, 0), (0, 1), (0, 2), (1, 2)])),
+  ),
+  'fold': const Example(
+    'Paper folding',
+    'The dotted line shows where the paper folds, and the arrow shows which '
+        'half moves. Holes go through every layer.\n\nOpened out, each hole '
+        'has a partner the same distance the other side of the fold, like a '
+        'mirror.',
+    row: ['q:0.0.4.4:l:', 'q:2.0.2.4:-:2.1'],
+    answer: 'p:1.1,2.1',
+  ),
+  'netFold': Example(
+    'Cube nets',
+    'A cube has 6 square sides. A net is those 6 squares laid flat. This cross '
+        'folds up into a cube: the ends fold over to make the lid.\n\nFour in '
+        'a block can never fold into a cube.',
+    row: const [],
+    answer: 'g:1.0,0.1,1.1,2.1,1.2,1.3',
+  ),
+  'netCube': Example(
+    'Which cube?',
+    'Imagine folding the net with the marks on the outside. Squares with one '
+        'square between them in a straight line end up on opposite sides, so '
+        'you can never see both at once.\n\nHere ring is opposite box, so no '
+        'cube can show them both.',
+    row: const ['n:1.0.4,0.1.0,1.1.1,2.1.2,1.2.3,1.3.5'],
+    answer: 'c:4.1.2',
   ),
   'mirror': Example(
     'Mirror shapes',

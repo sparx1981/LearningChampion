@@ -75,6 +75,10 @@ class ReviewScreen extends StatelessWidget {
                     style: body.copyWith(color: lime),
                     textAlign: TextAlign.center,
                   ),
+                if (question.unfold case final unfold?) ...[
+                  const SizedBox(height: 8),
+                  Center(child: UnfoldView(unfold, size: 100)),
+                ],
                 const SizedBox(height: 6),
                 Text(
                   question.explanation,

@@ -197,7 +197,8 @@ class RoundScreenState extends State<RoundScreen>
       ...passageQuestions(story, _random),
       for (final topic in [Topic.spelling, Topic.grammar, Topic.words])
         for (var i = 0; i < 2; i++) _newQuestion(topic, asked),
-      for (final topic in [...puzzles, ...puzzles]) _newQuestion(topic, asked),
+      for (final topic in [...puzzles, ...puzzles].take(10))
+        _newQuestion(topic, asked),
     ];
   }
 
@@ -943,6 +944,11 @@ class RoundScreenState extends State<RoundScreen>
             textAlign: TextAlign.center,
           ),
         ),
+      ],
+      // After any full-screen replay, so it can be seen.
+      if (question.unfold case final unfold? when !_replaying) ...[
+        const SizedBox(height: 10),
+        Center(child: UnfoldView(unfold, key: ValueKey('unfold-$_index'))),
       ],
       const SizedBox(height: 16),
       GameButton(onPressed: _next, child: const Text('Next')),

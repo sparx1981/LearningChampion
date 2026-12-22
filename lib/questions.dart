@@ -16,6 +16,7 @@ class Question {
     this.kind,
     this.row,
     this.drawn = false,
+    this.unfold,
   });
 
   final Topic topic;
@@ -43,6 +44,9 @@ class Question {
 
   /// Whether the choices are picture codes.
   final bool drawn;
+
+  /// The folds and punched holes, as 'lt:1.2,3.3', for showing the unfolding.
+  final String? unfold;
 
   /// Tells two questions apart, even when the wording matches.
   String get key => '$prompt|$answer|$passage|$row';

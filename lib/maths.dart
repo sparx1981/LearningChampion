@@ -35,7 +35,9 @@ enum Topic {
   letters('Letter patterns', Subject.reasoning),
   wordPuzzles('Word puzzles', Subject.reasoning),
   pictures('Picture patterns', Subject.reasoning),
-  turning('Turning shapes', Subject.reasoning);
+  turning('Turning shapes', Subject.reasoning),
+  folding('Paper folding', Subject.reasoning),
+  nets('Cube nets', Subject.reasoning);
 
   const Topic(this.label, [this.subject = Subject.maths]);
 
