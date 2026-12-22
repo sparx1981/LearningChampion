@@ -15,6 +15,7 @@ import 'package:learning_champion/maths.dart';
 import 'package:learning_champion/players.dart';
 import 'package:learning_champion/questions.dart';
 import 'package:learning_champion/screens/market.dart';
+import 'package:learning_champion/screens/parent.dart';
 import 'package:learning_champion/screens/round.dart';
 import 'package:learning_champion/screens/trophies.dart';
 import 'package:learning_champion/sfx.dart';
@@ -435,6 +436,90 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('You got 0 out of 30'), findsOneWidget);
     expect(store.cups, 0);
+  });
+
+  testWidgets('the parent area is locked and shows progress', (tester) async {
+    final store = await freshStore();
+    await store.savePlayer('Sam', 9);
+    await store.recordMock(21, DateTime(2026, 12, 22), {
+      'maths': 8,
+      'english': 7,
+      'reasoning': 6,
+    });
+    for (var i = 0; i < 6; i++) {
+      await store.recordResult(Topic.fractions, i.isEven && i < 3);
+      await store.recordResult(Topic.money, true);
+    }
+    await store.recordAnswer(factKeyFor(7, 8), false);
+    await store.addMistake(
+      const Mistake(
+        topic: Topic.fractions,
+        prompt: 'What is 1/2 of 10?',
+        given: '4',
+        answer: '5',
+      ),
+    );
+    expect(store.topicScores.first.topic, Topic.fractions);
+    expect(store.topicScores.first.weak, isTrue);
+
+    Future<void> open() async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(MaterialApp(home: ParentGate(store: store)));
+    }
+
+    Future<void> enter(String text) async {
+      await tester.enterText(find.byType(TextField), text);
+      await tap(tester, 'OK');
+      await tester.pumpAndSettle();
+    }
+
+    await open();
+    await enter('1234');
+    await enter('9999');
+    expect(store.pin, isNull);
+    await enter('1234');
+    await enter('1234');
+    expect(store.pin, '1234');
+    expect(find.text('21 out of 30'), findsOneWidget);
+    expect(find.text('7 × 8'), findsOneWidget);
+    expect(find.text('What is 1/2 of 10?'), findsOneWidget);
+    expect(find.text('Needs work: 2 of the last 6 right'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('focus-fractions')));
+    await tester.tap(find.byKey(const Key('focus-fractions')));
+    await tester.pump();
+    expect(store.focus, Topic.fractions);
+
+    await open();
+    await enter('0000');
+    expect(find.text('21 out of 30'), findsNothing);
+    await enter('1234');
+    expect(find.text('21 out of 30'), findsOneWidget);
+  });
+
+  testWidgets('the focus topic turns up more often', (tester) async {
+    final store = await freshStore();
+    await store.savePlayer('Sam', 9);
+    for (final topic in [Topic.fractions, Topic.tables, Topic.turning]) {
+      await store.setFocus(topic);
+      for (var seed = 0; seed < 5; seed++) {
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(
+          MaterialApp(
+            home: RoundScreen(
+              store: store,
+              kind: RoundKind.match,
+              random: Random(seed),
+            ),
+          ),
+        );
+        final state = tester.state<RoundScreenState>(find.byType(RoundScreen));
+        expect(
+          state.questions.where((q) => q.topic == topic).length,
+          greaterThanOrEqualTo(focusQuestions),
+        );
+        expect(state.questions, hasLength(questionsPerRound));
+      }
+    }
   });
 
   test('nothing repeats until everything has been seen', () async {

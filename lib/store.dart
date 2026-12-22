@@ -20,6 +20,80 @@ const cupPassMark = 10;
 const cupCoins = 30;
 const bestCoins = 20;
 
+/// Answers kept per topic, for working out how it is going lately.
+const recentAnswers = 20;
+
+/// Wrong answers kept for a grown-up to go through.
+const keptMistakes = 20;
+
+/// A topic as a grown-up sees it: how many of the latest answers were right.
+class TopicScore {
+  const TopicScore(this.topic, this.right, this.total);
+
+  final Topic topic;
+  final int right;
+  final int total;
+
+  double get share => total == 0 ? 0 : right / total;
+
+  /// Too few answers say little, so those are never called weak.
+  bool get weak => total >= 5 && share < .7;
+}
+
+/// One finished mock test.
+class MockScore {
+  const MockScore(this.date, this.right, this.subjects);
+
+  final DateTime date;
+  final int right;
+
+  /// Right answers for each subject, by its name.
+  final Map<String, int> subjects;
+}
+
+/// A question that was got wrong.
+class Mistake {
+  const Mistake({
+    required this.topic,
+    required this.prompt,
+    required this.given,
+    required this.answer,
+    this.story,
+    this.row,
+    this.drawn = false,
+  });
+
+  factory Mistake.fromJson(Map<String, dynamic> json) => Mistake(
+    topic: Topic.values.byName(json['topic'] as String),
+    prompt: json['prompt'] as String,
+    given: json['given'] as String,
+    answer: json['answer'] as String,
+    story: json['story'] as String?,
+    row: (json['row'] as List?)?.cast<String>(),
+    drawn: json['drawn'] as bool,
+  );
+
+  final Topic topic;
+  final String prompt;
+
+  /// What was answered, or '' for skipped or out of time.
+  final String given;
+  final String answer;
+  final String? story;
+  final List<String>? row;
+  final bool drawn;
+
+  Map<String, dynamic> toJson() => {
+    'topic': topic.name,
+    'prompt': prompt,
+    'given': given,
+    'answer': answer,
+    'story': story,
+    'row': row,
+    'drawn': drawn,
+  };
+}
+
 /// What a finished mock test earned.
 class CupResult {
   const CupResult({this.coins = 0, this.wonCup = false, this.newBest = false});
@@ -88,6 +162,12 @@ class Store {
     final next = [...days, _date(now)];
     await _prefs.setString('week', _monday(now));
     await _prefs.setStringList('days', next);
+    // A longer history for the parent area.
+    final all = [...?_prefs.getStringList('history'), _date(now)];
+    await _prefs.setStringList(
+      'history',
+      all.length > 60 ? all.sublist(all.length - 60) : all,
+    );
     if (next.length != weeklyGoal) {
       await addCoins(dayCoins);
       return const DayReward(dayCoins);
@@ -114,7 +194,23 @@ class Store {
 
   /// The first good enough mock test each week wins the cup, with more coins
   /// for beating the best score.
-  Future<CupResult> recordMock(int right, DateTime now) async {
+  Future<CupResult> recordMock(
+    int right,
+    DateTime now, [
+    Map<String, int> subjects = const {},
+  ]) async {
+    final scores = [
+      ...?_prefs.getStringList('mocks'),
+      jsonEncode({
+        'date': now.toIso8601String(),
+        'right': right,
+        'subjects': subjects,
+      }),
+    ];
+    await _prefs.setStringList(
+      'mocks',
+      scores.length > 20 ? scores.sublist(scores.length - 20) : scores,
+    );
     final best = bestMock;
     if (right > best) await _prefs.setInt('bestMock', right);
     final newBest = best > 0 && right > best;
@@ -127,6 +223,75 @@ class Store {
     await addCoins(coinsWon);
     return CupResult(coins: coinsWon, wonCup: true, newBest: newBest);
   }
+
+  /// Finished mock tests, newest first.
+  List<MockScore> get mocks => [
+    for (final raw in (_prefs.getStringList('mocks') ?? []).reversed)
+      if (jsonDecode(raw) case {
+        'date': final String date,
+        'right': final int right,
+        'subjects': final Map<String, dynamic> subjects,
+      })
+        MockScore(DateTime.parse(date), right, subjects.cast<String, int>()),
+  ];
+
+  bool playedOn(DateTime day) =>
+      (_prefs.getStringList('history') ?? []).contains(_date(day)) ||
+      (_prefs.getStringList('days') ?? []).contains(_date(day));
+
+  /// Latest answers for each topic, as a run of 1s and 0s.
+  Map<String, String> get _results {
+    final raw = _prefs.getString('results');
+    return raw == null ? {} : Map<String, String>.from(jsonDecode(raw) as Map);
+  }
+
+  /// Every topic, the weakest first and the untried last.
+  List<TopicScore> get topicScores {
+    final results = _results;
+    final scores = [
+      for (final topic in Topic.values)
+        TopicScore(
+          topic,
+          '1'.allMatches(results[topic.name] ?? '').length,
+          (results[topic.name] ?? '').length,
+        ),
+    ];
+    double order(TopicScore s) => s.total == 0 ? 2 : s.share;
+    return scores..sort((a, b) => order(a).compareTo(order(b)));
+  }
+
+  Future<void> recordResult(Topic topic, bool correct) {
+    final all = _results;
+    final run = '${all[topic.name] ?? ''}${correct ? 1 : 0}';
+    all[topic.name] = run.length > recentAnswers
+        ? run.substring(run.length - recentAnswers)
+        : run;
+    return _prefs.setString('results', jsonEncode(all));
+  }
+
+  /// Newest first.
+  List<Mistake> get mistakes => [
+    for (final raw in _prefs.getStringList('mistakes') ?? [])
+      Mistake.fromJson(jsonDecode(raw) as Map<String, dynamic>),
+  ];
+
+  Future<void> addMistake(Mistake mistake) => _prefs.setStringList(
+    'mistakes',
+    [
+      jsonEncode(mistake.toJson()),
+      ...?_prefs.getStringList('mistakes'),
+    ].take(keptMistakes).toList(),
+  );
+
+  String? get pin => _prefs.getString('pin');
+  Future<void> setPin(String pin) => _prefs.setString('pin', pin);
+
+  /// The topic a grown-up wants practised more, if any.
+  Topic? get focus => Topic.values.asNameMap()[_prefs.getString('focus')];
+
+  Future<void> setFocus(Topic? topic) => topic == null
+      ? _prefs.remove('focus')
+      : _prefs.setString('focus', topic.name);
 
   List<Player> get squad => bestSquad(owned);
   int get rating => teamRating(squad);

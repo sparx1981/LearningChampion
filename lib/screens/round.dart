@@ -54,6 +54,9 @@ Duration? timeLimit(RoundKind kind, Question question, int level) =>
 
 const questionsPerRound = 10;
 
+/// How many of a mixed round go on the focus topic.
+const focusQuestions = 4;
+
 class RoundScreen extends StatefulWidget {
   const RoundScreen({
     super.key,
@@ -155,6 +158,23 @@ class RoundScreenState extends State<RoundScreen>
     WidgetsBinding.instance.addObserver(this);
   }
 
+  /// Makes the grown-up's chosen topic at least [focusQuestions] of a mix,
+  /// taking over from its own subject first.
+  void _addFocus(List<Topic> topics) {
+    final focus = widget.store.focus;
+    if (focus == null) return;
+    var short = focusQuestions - topics.where((t) => t == focus).length;
+    for (final sameSubject in [true, false]) {
+      for (var i = 0; i < topics.length && short > 0; i++) {
+        if (topics[i] == focus) continue;
+        if ((topics[i].subject == focus.subject) != sameSubject) continue;
+        topics[i] = focus;
+        short--;
+      }
+    }
+    topics.shuffle(_random);
+  }
+
   /// Ten maths, ten English and ten puzzles, a subject at a time.
   List<Question> _mockPaper() {
     final asked = <String>{};
@@ -201,6 +221,7 @@ class RoundScreenState extends State<RoundScreen>
         ...some(Subject.english, 3),
         ...some(Subject.reasoning, 2),
       ]..shuffle(_random);
+      _addFocus(topics);
     }
     final facts = pickFacts(
       widget.store.age,
@@ -353,6 +374,8 @@ class RoundScreenState extends State<RoundScreen>
     } else {
       widget.store.recordSkill(question.topic, correct);
     }
+    widget.store.recordResult(question.topic, correct);
+    if (!correct) _remember(question, _typed);
     if (_isMock) {
       if (correct) {
         _right++;
@@ -389,6 +412,19 @@ class RoundScreenState extends State<RoundScreen>
     _given[question] = given;
   }
 
+  /// Keeps a wrong answer for the parent area.
+  void _remember(Question question, String given) => widget.store.addMistake(
+    Mistake(
+      topic: question.topic,
+      prompt: question.prompt,
+      given: given,
+      answer: question.answer,
+      story: question.passage?.split('\n').first,
+      row: question.row,
+      drawn: question.drawn,
+    ),
+  );
+
   /// Moves a mock test on, with its clock still running.
   void _advance() {
     if (_index + 1 >= questions.length) {
@@ -404,6 +440,8 @@ class RoundScreenState extends State<RoundScreen>
 
   void _skip() {
     if (!_open) return;
+    widget.store.recordResult(questions[_index].topic, false);
+    _remember(questions[_index], '');
     _miss(questions[_index], '');
     _advance();
   }
@@ -473,7 +511,10 @@ class RoundScreenState extends State<RoundScreen>
       await widget.store.recordMatch(_goalsFor, _goalsAgainst);
     }
     final cup = _isMock
-        ? await widget.store.recordMock(_right, DateTime.now())
+        ? await widget.store.recordMock(_right, DateTime.now(), {
+            for (final subject in Subject.values)
+              subject.name: _rightIn(subject),
+          })
         : null;
     final reward = _right >= rightForADay
         ? await widget.store.recordPlay(DateTime.now())
@@ -908,6 +949,10 @@ class RoundScreenState extends State<RoundScreen>
     ];
   }
 
+  int _rightIn(Subject subject) => questions
+      .where((q) => q.topic.subject == subject && !_given.containsKey(q))
+      .length;
+
   List<Widget> _mockResult() => [
     if (_cup case final cup?) ...[
       if (cup.wonCup)
@@ -928,7 +973,7 @@ class RoundScreenState extends State<RoundScreen>
       child: Text(
         [
           for (final subject in Subject.values)
-            '${subject.label}: ${questions.where((q) => q.topic.subject == subject && !_given.containsKey(q)).length}'
+            '${subject.label}: ${_rightIn(subject)}'
                 ' out of ${questions.where((q) => q.topic.subject == subject).length}',
         ].join('\n'),
         style: body,

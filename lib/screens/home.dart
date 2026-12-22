@@ -8,6 +8,7 @@ import '../widgets.dart';
 import 'club.dart';
 import 'league.dart';
 import 'market.dart';
+import 'parent.dart';
 import 'round.dart';
 import 'squad.dart';
 import 'training.dart';
@@ -279,6 +280,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 MaterialPageRoute(builder: (_) => WelcomeScreen(store: store)),
               ),
               child: const Text('Change name or age'),
+            ),
+            TextButton(
+              onPressed: () => _open(ParentGate(store: store)),
+              child: const Text('Grown-ups'),
             ),
           ],
         ),

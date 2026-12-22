@@ -77,7 +77,7 @@ Flutter: one codebase for phone and tablet, installed directly on your devices. 
 
 Ages 7 to 12 appear from the start, but only age 9 has full content until stage 5. No app can guarantee a pass, so we measure progress as we go.
 
-Progress: maths, English and reasoning puzzles are built (stage 3), with a weekly goal of 4 days. A timed mock test is built too (30 questions, 20 minutes, weekly cup). The parent area is next. Paper folding and nets are not yet covered.
+Progress: maths, English and reasoning puzzles are built (stage 3), with a weekly goal of 4 days. A timed mock test is built too (30 questions, 20 minutes, weekly cup). A PIN-locked parent area shows mock scores, topics, tricky tables, days played and recent mistakes, and can set a focus topic. Paper folding and nets are not yet covered.
 
 ## 10. Still to confirm
 
