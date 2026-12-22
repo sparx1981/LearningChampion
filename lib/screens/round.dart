@@ -62,6 +62,13 @@ class RoundScreenState extends State<RoundScreen>
       ? starSaves(widget.store.rating, _season.ratingOf(_season.opponent))
       : 0;
   bool _starSaved = false;
+
+  /// The kicker and keeper for each question, never the same boy twice.
+  late final List<(int, int)> _boys = List.generate(questions.length, (_) {
+    final kicker = _random.nextInt(Shot.boys);
+    final step = 1 + _random.nextInt(Shot.boys - 1);
+    return (kicker, (kicker + step) % Shot.boys);
+  });
   late final AnimationController _replay;
   bool _replaying = false;
   double _heard = 0;
@@ -128,17 +135,7 @@ class RoundScreenState extends State<RoundScreen>
     // Load the pictures before kick-off so nothing pops in mid-shot.
     if (_artLoaded || !_isMatch) return;
     _artLoaded = true;
-    final mine = widget.store.kit;
-    final theirs = (mine + _season.opponent) % kits.length;
-    for (final name in [
-      'stadium',
-      'ball',
-      for (final kit in [mine, theirs])
-        for (final pose in ['run', 'strike', 'cheer', 'ready', 'dive'])
-          '${pose}_$kit',
-    ]) {
-      precacheImage(AssetImage('assets/art/$name.webp'), context);
-    }
+    _shot().precache(context);
   }
 
   @override
@@ -216,6 +213,8 @@ class RoundScreenState extends State<RoundScreen>
           _correct != null &&
           (_attacking ? _correct! : !_correct! && !_starSaved),
       toRight: (_index ~/ 2 + _index).isEven,
+      kickerBoy: _boys[_index].$1,
+      keeperBoy: _boys[_index].$2,
     );
   }
 
@@ -226,6 +225,7 @@ class RoundScreenState extends State<RoundScreen>
         _typed = '';
         _correct = null;
       });
+      if (_isMatch) _shot().precache(context);
       _timer.forward(from: 0);
       return;
     }

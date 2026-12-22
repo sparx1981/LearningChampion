@@ -14,6 +14,8 @@ class Shot {
     required this.kickerNumber,
     required this.goal,
     required this.toRight,
+    this.kickerBoy = 0,
+    this.keeperBoy = 0,
   });
 
   /// Positions in [kits].
@@ -22,6 +24,31 @@ class Shot {
   final int kickerNumber;
   final bool goal;
   final bool toRight;
+
+  /// Which painted boy is playing, from 0 to [boys] - 1.
+  final int kickerBoy, keeperBoy;
+  static const boys = 4;
+
+  static const _kickerPoses = [
+    _Pose.run,
+    _Pose.run2,
+    _Pose.windup,
+    _Pose.strike,
+    _Pose.cheer,
+  ];
+  static const _keeperPoses = [_Pose.ready, _Pose.leap, _Pose.dive];
+
+  /// Loads every picture this shot needs, so no pose flickers in late.
+  void precache(BuildContext context) {
+    for (final name in [
+      'stadium',
+      'ball',
+      for (final pose in _kickerPoses) '${pose.name}_${kickerBoy}_$kickerKit',
+      for (final pose in _keeperPoses) '${pose.name}_${keeperBoy}_$keeperKit',
+    ]) {
+      precacheImage(AssetImage('assets/art/$name.webp'), context);
+    }
+  }
 
   /// Moments in the animation, from 0 to 1.
   static const kickAt = .34;
@@ -51,6 +78,19 @@ class _Pose {
     Offset(522, 986),
     shirt: Offset(510, 415),
   );
+  static const run2 = _Pose(
+    'run2',
+    Rect.fromLTRB(324, 22, 775, 958),
+    Offset(547, 986),
+    shirt: Offset(510, 420),
+  );
+  static const windup = _Pose(
+    'windup',
+    Rect.fromLTRB(77, 14, 912, 951),
+    Offset(505, 960),
+    shirt: Offset(518, 425),
+    tilt: -.12,
+  );
   static const strike = _Pose(
     'strike',
     Rect.fromLTRB(89, 19, 914, 998),
@@ -68,6 +108,11 @@ class _Pose {
     'ready',
     Rect.fromLTRB(47, 40, 971, 909),
     Offset(509, 905),
+  );
+  static const leap = _Pose(
+    'leap',
+    Rect.fromLTRB(18, 35, 1002, 904),
+    Offset(530, 450),
   );
   static const dive = _Pose(
     'dive',
@@ -190,6 +235,7 @@ class ShotScene extends StatelessWidget {
   /// A player with [pose]'s anchor at [at]; [k] is the size of one pixel.
   Widget _player(
     _Pose pose,
+    int boy,
     int kit,
     Offset at,
     double k, {
@@ -198,12 +244,16 @@ class ShotScene extends StatelessWidget {
     Widget? overlay,
   }) {
     final rect = Rect.fromLTWH(
-      at.dx + (pose.box.left - pose.anchor.dx) * k,
+      at.dx +
+          (mirrored
+                  ? pose.anchor.dx - pose.box.right
+                  : pose.box.left - pose.anchor.dx) *
+              k,
       at.dy + (pose.box.top - pose.anchor.dy) * k,
       pose.box.width * k,
       pose.box.height * k,
     );
-    Widget child = _art('${pose.name}_$kit');
+    Widget child = _art('${pose.name}_${boy}_$kit');
     if (mirrored) child = Transform.flip(flipX: true, child: child);
     if (overlay != null) {
       child = Stack(
@@ -229,6 +279,7 @@ class ShotScene extends StatelessWidget {
       final bounce = sin(t * 45).abs() * 7;
       return _player(
         _Pose.ready,
+        shot.keeperBoy,
         shot.keeperKit,
         Offset(360, feet - bounce),
         .23,
@@ -238,11 +289,14 @@ class ShotScene extends StatelessWidget {
     final way = shot.goal ? -_side : _side;
     final fall = Curves.easeIn.transform(((_after - .2) * 2).clamp(0.0, 1.0));
     final at = Offset(360 + way * dive * 180, 605 - dive * 65 + fall * 60);
+    // Pushing off first, then stretched out flat.
+    final leaping = dive < .6;
     return _player(
-      _Pose.dive,
+      leaping ? _Pose.leap : _Pose.dive,
+      shot.keeperBoy,
       shot.keeperKit,
       at,
-      .25,
+      leaping ? .24 : .25,
       mirrored: way > 0,
       angle: way * (.12 - fall * .2),
     );
@@ -257,16 +311,30 @@ class ShotScene extends StatelessWidget {
     final cheering = shot.goal && _after > .12;
     final pose = cheering
         ? _Pose.cheer
-        : _flight > 0 || _run >= 1
+        : _run >= 1
         ? _Pose.strike
-        : _Pose.run;
+        : _run >= .76
+        ? _Pose.windup
+        // Left foot, right foot.
+        : (_run * 6).floor().isEven
+        ? _Pose.run
+        : _Pose.run2;
     // Bobbing strides on the way in, and jumps for joy afterwards.
-    if (pose == _Pose.run) feet -= Offset(0, sin(_run * pi * 5).abs() * 22);
+    if (pose == _Pose.run || pose == _Pose.run2) {
+      feet -= Offset(0, sin(_run * pi * 6).abs() * 22 * size);
+    }
     if (cheering) {
       feet -= Offset(0, sin(_after * pi * 4).abs() * 40 * size);
     }
     final k = (.57 - .12 * run) * size;
-    return _player(pose, shot.kickerKit, feet, k, overlay: _lettering(pose, k));
+    return _player(
+      pose,
+      shot.kickerBoy,
+      shot.kickerKit,
+      feet,
+      k,
+      overlay: _lettering(pose, k),
+    );
   }
 
   /// The player's name and number on the back of the shirt.

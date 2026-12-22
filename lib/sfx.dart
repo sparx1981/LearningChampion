@@ -17,7 +17,7 @@ class Sfx {
       for (final sound in Sound.values) {
         final player = AudioPlayer();
         await player.setReleaseMode(ReleaseMode.stop);
-        await player.setSource(AssetSource('sounds/${sound.name}.wav'));
+        await player.setSource(AssetSource('sounds/${sound.name}.ogg'));
         _players[sound] = player;
       }
     } catch (_) {
@@ -48,7 +48,7 @@ class Music {
       final player = AudioPlayer();
       await player.setReleaseMode(ReleaseMode.loop);
       await player.setVolume(.35);
-      await player.setSource(AssetSource('sounds/menu.wav'));
+      await player.setSource(AssetSource('sounds/menu.ogg'));
       _player = player;
       await _apply();
     } catch (_) {}
