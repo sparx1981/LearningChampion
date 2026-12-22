@@ -13,6 +13,9 @@ class Question {
     this.fact,
     this.passage,
     this.id,
+    this.kind,
+    this.row,
+    this.drawn = false,
   });
 
   final Topic topic;
@@ -32,8 +35,17 @@ class Question {
   /// Which bank entry this came from, so fresh ones can be chosen first.
   final String? id;
 
+  /// The kind of puzzle, for showing a worked example first.
+  final String? kind;
+
+  /// Pictures shown with the question.
+  final List<String>? row;
+
+  /// Whether the choices are picture codes.
+  final bool drawn;
+
   /// Tells two questions apart, even when the wording matches.
-  String get key => '$prompt|$answer|$passage';
+  String get key => '$prompt|$answer|$passage|$row';
 }
 
 String factKeyFor(int a, int b) => '${min(a, b)}x${max(a, b)}';

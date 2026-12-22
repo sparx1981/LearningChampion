@@ -107,7 +107,13 @@ class Store {
     return raw == null ? {} : Map<String, int>.from(jsonDecode(raw) as Map);
   }
 
-  /// English bank entries already asked, oldest first.
+  /// Kinds of puzzle already explained with an example.
+  Set<String> get taught => (_prefs.getStringList('taught') ?? []).toSet();
+
+  Future<void> setTaught(String kind) =>
+      _prefs.setStringList('taught', [...taught, kind]);
+
+  /// Bank entries already asked, oldest first.
   List<String> get seen => _prefs.getStringList('seen') ?? [];
 
   Future<void> recordSeen(String id) =>

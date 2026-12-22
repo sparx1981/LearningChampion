@@ -6,6 +6,8 @@ import 'package:learning_champion/badges.dart';
 import 'package:learning_champion/english.dart';
 import 'package:learning_champion/english_words.dart';
 import 'package:learning_champion/passages.dart';
+import 'package:learning_champion/puzzle_words.dart';
+import 'package:learning_champion/reasoning.dart';
 import 'package:learning_champion/screens/squad.dart';
 import 'package:learning_champion/league.dart';
 import 'package:learning_champion/main.dart';
@@ -53,11 +55,20 @@ Future<void> answer(
   }
 }
 
+/// Closes a worked example, if one is showing.
+Future<void> readExample(WidgetTester tester) async {
+  if (find.text('I get it').evaluate().isEmpty) return;
+  await tap(tester, 'I get it');
+  // Settling would run the question clock out, so just step on.
+  await tester.pump();
+}
+
 /// Plays a whole round, answering every question right or wrong.
 Future<void> playRound(WidgetTester tester, {required bool right}) async {
   await tap(tester, 'Kick off');
   final state = tester.state<RoundScreenState>(find.byType(RoundScreen));
   for (final question in state.questions) {
+    await readExample(tester);
     await answer(tester, question, right: right);
     // Let any full-screen replay finish.
     await tester.pumpAndSettle();
@@ -265,6 +276,104 @@ void main() {
     }
   });
 
+  test('turned and flipped shapes are never confused', () {
+    final random = Random(9);
+    for (var i = 0; i < 100; i++) {
+      final shape = oddShape(4 + i % 3, random);
+      final turns = {for (var q = 0; q < 4; q++) gridCode(turned(shape, q))};
+      final flips = {
+        for (var q = 0; q < 4; q++) gridCode(turned(mirrored(shape), q)),
+      };
+      expect(turns, hasLength(4));
+      expect(turns.intersection(flips), isEmpty);
+    }
+  });
+
+  test('only one picture can be the odd one out', () {
+    final random = Random(4);
+    for (var i = 0; i < 2000; i++) {
+      final q = questionFor(Topic.pictures, 1 + i % 4, random);
+      if (q.kind != 'oddPicture') continue;
+      // For each feature, is there a picture that alone differs from the rest?
+      final features = [for (final c in q.choices!) c.split(':').sublist(1)];
+      final loners = <int>{};
+      for (var f = 0; f < 4; f++) {
+        for (var p = 0; p < 4; p++) {
+          final others = [
+            for (var o = 0; o < 4; o++)
+              if (o != p) features[o][f],
+          ];
+          if (others.toSet().length == 1 && others.first != features[p][f]) {
+            loners.add(p);
+          }
+        }
+      }
+      expect(loners, {q.choices!.indexOf(q.answer)}, reason: '${q.choices}');
+    }
+  });
+
+  test('codes and word puzzles are sound', () {
+    expect(shiftWord('CAT', [1]), 'DBU');
+    expect(shiftWord('ZOO', [1, -1]), 'ANP');
+    for (final level in analogies) {
+      for (final (words, choices) in level) {
+        expect(words.split(' '), hasLength(3), reason: words);
+        expect(choices.split(' ').toSet(), hasLength(4), reason: choices);
+      }
+    }
+    for (final level in oddWords) {
+      for (final (words, _) in level) {
+        expect(words.split(' ').toSet(), hasLength(4), reason: words);
+      }
+    }
+  });
+
+  testWidgets('a new puzzle is explained once', (tester) async {
+    final store = await freshStore();
+    await store.savePlayer('Sam', 9);
+    Future<void> start() async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RoundScreen(
+            store: store,
+            kind: RoundKind.training,
+            topic: Topic.letters,
+          ),
+        ),
+      );
+      await tap(tester, 'Kick off');
+    }
+
+    await start();
+    expect(find.text('How it works: Letter patterns'), findsOneWidget);
+    await readExample(tester);
+    expect(find.text('How it works: Letter patterns'), findsNothing);
+    await start();
+    expect(find.text('How it works: Letter patterns'), findsNothing);
+    await tap(tester, 'Show me how');
+    expect(find.text('How it works: Letter patterns'), findsOneWidget);
+  });
+
+  testWidgets('picture puzzles can be played through', (tester) async {
+    final store = await freshStore();
+    await store.savePlayer('Sam', 9);
+    for (final topic in [Topic.pictures, Topic.turning]) {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RoundScreen(
+            store: store,
+            kind: RoundKind.training,
+            topic: topic,
+          ),
+        ),
+      );
+      await playRound(tester, right: true);
+      expect(find.text('You got 10 out of 10'), findsOneWidget);
+    }
+  });
+
   test('nothing repeats until everything has been seen', () async {
     final store = await freshStore();
     final random = Random(5);
@@ -443,6 +552,7 @@ void main() {
     );
     await tap(tester, 'Kick off');
     final state = tester.state<RoundScreenState>(find.byType(RoundScreen));
+    await readExample(tester);
     await answer(tester, state.questions.first, right: true);
     await tester.pump();
     expect(find.text('Tap to skip'), findsOneWidget);

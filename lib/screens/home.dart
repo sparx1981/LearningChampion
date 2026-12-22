@@ -67,8 +67,8 @@ class _HomeScreenState extends State<HomeScreen> {
       TourStep(
         _training,
         'Training',
-        'Practise maths and English with no clock, or test your times '
-            'tables.',
+        'Practise maths, English and puzzles with no clock, or test your '
+            'times tables.',
       ),
       TourStep(_transfers, 'Transfers', 'Spend your coins on new players.'),
       TourStep(

@@ -2,8 +2,19 @@ import 'dart:math';
 
 import 'english.dart';
 import 'questions.dart';
+import 'reasoning.dart';
 
 /// Everything that is practised.
+enum Subject {
+  maths('Maths'),
+  english('English'),
+  reasoning('Puzzles');
+
+  const Subject(this.label);
+
+  final String label;
+}
+
 enum Topic {
   tables('Times tables'),
   addSubtract('Add and take away'),
@@ -16,15 +27,20 @@ enum Topic {
   shapes('Shapes and angles'),
   data('Tables and averages'),
   patterns('Number patterns'),
-  spelling('Spelling', english: true),
-  grammar('Grammar', english: true),
-  words('Word meanings', english: true),
-  reading('Reading', english: true);
+  spelling('Spelling', Subject.english),
+  grammar('Grammar', Subject.english),
+  words('Word meanings', Subject.english),
+  reading('Reading', Subject.english),
+  codes('Codes', Subject.reasoning),
+  letters('Letter patterns', Subject.reasoning),
+  wordPuzzles('Word puzzles', Subject.reasoning),
+  pictures('Picture patterns', Subject.reasoning),
+  turning('Turning shapes', Subject.reasoning);
 
-  const Topic(this.label, {this.english = false});
+  const Topic(this.label, [this.subject = Subject.maths]);
 
   final String label;
-  final bool english;
+  final Subject subject;
 }
 
 /// Level 1 is Year 4 work. Level 4 is two-step, test-style work.
@@ -42,7 +58,12 @@ Question questionFor(
   Random random, [
   List<String> seen = const [],
 ]) {
-  if (topic.english) return englishQuestion(topic, level, random, seen);
+  if (topic.subject == Subject.english) {
+    return englishQuestion(topic, level, random, seen);
+  }
+  if (topic.subject == Subject.reasoning) {
+    return reasoningQuestion(topic, level, random, seen);
+  }
   final make = _Maker(topic, level.clamp(1, maxLevel), random);
   return switch (topic) {
     Topic.tables => matchQuestion(

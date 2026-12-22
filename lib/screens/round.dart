@@ -4,11 +4,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../badges.dart';
 import '../english.dart';
+import '../figures.dart';
 import '../league.dart';
 import '../maths.dart';
 import '../passages.dart';
 import '../players.dart';
 import '../questions.dart';
+import '../reasoning.dart';
 import '../sfx.dart';
 import '../shot.dart';
 import '../store.dart';
@@ -34,6 +36,8 @@ Duration? timeLimit(RoundKind kind, Question question, int level) =>
       RoundKind.match => Duration(
         seconds: question.passage != null
             ? 120
+            : question.topic.subject == Subject.reasoning
+            ? 90
             : question.topic == Topic.tables
             ? 25
             : (level < 3 ? 45 : 60),
@@ -99,7 +103,26 @@ class RoundScreenState extends State<RoundScreen>
 
   bool get _isMatch => widget.kind == RoundKind.match;
   bool get _attacking => _index.isEven;
-  bool get _open => _ready && !_finished && _correct == null;
+  bool get _open => _ready && !_finished && _correct == null && _lesson == null;
+
+  /// The example to show before the current puzzle, if it is a new kind.
+  Example? get _lesson {
+    final kind = questions[_index].kind;
+    if (kind == null) return null;
+    return _again || !widget.store.taught.contains(kind)
+        ? examples[kind]
+        : null;
+  }
+
+  /// The child asked to see the example again.
+  bool _again = false;
+
+  Future<void> _understood() async {
+    await widget.store.setTaught(questions[_index].kind!);
+    if (!mounted) return;
+    setState(() => _again = false);
+    _startClock(resume: true);
+  }
 
   @override
   void initState() {
@@ -125,20 +148,17 @@ class RoundScreenState extends State<RoundScreen>
     if (only != null) {
       topics = List.filled(questionsPerRound, only);
     } else {
-      // Two on the tables, five other maths and three English.
-      final maths = [
+      // Two on the tables, three other maths, three English and two puzzles.
+      List<Topic> some(Subject subject, int count) => ([
         for (final t in Topic.values)
-          if (!t.english && t != Topic.tables) t,
-      ]..shuffle(_random);
-      final english = [
-        for (final t in Topic.values)
-          if (t.english) t,
-      ]..shuffle(_random);
+          if (t.subject == subject && t != Topic.tables) t,
+      ]..shuffle(_random)).take(count).toList();
       topics = [
         Topic.tables,
         Topic.tables,
-        ...maths.take(5),
-        ...english.take(3),
+        ...some(Subject.maths, 3),
+        ...some(Subject.english, 3),
+        ...some(Subject.reasoning, 2),
       ]..shuffle(_random);
     }
     final facts = pickFacts(
@@ -195,11 +215,12 @@ class RoundScreenState extends State<RoundScreen>
     widget.store.level(questions[_index].topic),
   );
 
-  void _startClock() {
+  void _startClock({bool resume = false}) {
     final limit = _limit;
-    if (limit == null) return;
+    // The clock waits while an example is showing.
+    if (limit == null || _lesson != null) return;
     _timer.duration = limit;
-    _timer.forward(from: 0);
+    _timer.forward(from: resume ? null : 0);
   }
 
   /// Plays the kick and the result as the replay reaches them.
@@ -387,12 +408,13 @@ class RoundScreenState extends State<RoundScreen>
     if (!_ready) return _intro(title);
 
     final question = questions[_index];
+    if (_lesson case final lesson?) return _teach(title, lesson);
     final page = Screen(
       key: ValueKey(_index),
       title: '$title  ${_index + 1}/${questions.length}',
       children: [
         if (_isMatch) ...[_scoreboard(), const SizedBox(height: 6)],
-        if (_isMatch && question.passage == null) ...[
+        if (_isMatch && question.passage == null && !question.drawn) ...[
           ClipRRect(
             borderRadius: BorderRadius.circular(16),
             child: SizedBox(
@@ -437,6 +459,18 @@ class RoundScreenState extends State<RoundScreen>
             textAlign: TextAlign.center,
           ),
         ),
+        if (question.row case final row?) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final code in row) FigureCard(code, size: 64),
+              if (question.kind == 'next') const FigureCard(null, size: 64),
+            ],
+          ),
+        ],
         if (question.choices == null)
           Text(
             _typed.isEmpty ? '?' : _typed,
@@ -448,10 +482,20 @@ class RoundScreenState extends State<RoundScreen>
           const SizedBox(height: 10),
         if (_correct != null)
           ..._feedback(question)
+        else if (question.drawn)
+          _pictureChoices(question.choices!)
         else if (question.choices != null)
           _choices(question.choices!)
         else
           _keypad(),
+        if (_correct == null && question.kind != null)
+          TextButton(
+            onPressed: () {
+              _timer.stop();
+              setState(() => _again = true);
+            },
+            child: const Text('Show me how'),
+          ),
       ],
     );
     return Stack(
@@ -581,6 +625,55 @@ class RoundScreenState extends State<RoundScreen>
     ],
   );
 
+  Widget _teach(String title, Example lesson) => Screen(
+    title: title,
+    children: [
+      Text(
+        'How it works: ${lesson.title}',
+        style: headline,
+        textAlign: TextAlign.center,
+      ),
+      const SizedBox(height: 12),
+      Panel(child: Text(lesson.text, style: body)),
+      if (lesson.row case final row?) ...[
+        const SizedBox(height: 14),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          children: [for (final code in row) FigureCard(code, size: 56)],
+        ),
+      ],
+      if (lesson.answer case final answer?) ...[
+        const SizedBox(height: 10),
+        const Text('Answer', style: body, textAlign: TextAlign.center),
+        Center(child: FigureCard(answer, size: 56)),
+      ],
+      const SizedBox(height: 18),
+      GameButton(
+        color: lime,
+        onPressed: _understood,
+        child: const Text('I get it'),
+      ),
+    ],
+  );
+
+  Widget _pictureChoices(List<String> choices) => Wrap(
+    alignment: WrapAlignment.center,
+    spacing: 14,
+    runSpacing: 14,
+    children: [
+      for (final choice in choices)
+        Semantics(
+          button: true,
+          child: GestureDetector(
+            key: Key('choice-$choice'),
+            onTap: () => _choose(choice),
+            child: FigureCard(choice, size: 96),
+          ),
+        ),
+    ],
+  );
+
   Widget _keypad() => Column(
     children: [
       for (final row in const [
@@ -649,9 +742,16 @@ class RoundScreenState extends State<RoundScreen>
       ),
       if (!correct) ...[
         const SizedBox(height: 8),
+        if (question.drawn) ...[
+          const Text('The answer', style: body, textAlign: TextAlign.center),
+          Center(child: FigureCard(question.answer, size: 80)),
+          const SizedBox(height: 8),
+        ],
         Panel(
           child: Text(
-            'The answer is ${question.answer}. ${question.explanation}',
+            question.drawn
+                ? question.explanation
+                : 'The answer is ${question.answer}. ${question.explanation}',
             style: body,
             textAlign: TextAlign.center,
           ),

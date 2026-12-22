@@ -80,16 +80,16 @@ class _TrainingScreenState extends State<TrainingScreen> {
         textAlign: TextAlign.center,
       ),
       const SizedBox(height: 8),
-      for (final english in [false, true]) ...[
+      for (final subject in Subject.values) ...[
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Text(
-            english ? 'English' : 'Maths',
+            subject.label,
             style: headline.copyWith(fontSize: 22),
             textAlign: TextAlign.center,
           ),
         ),
-        for (final topic in Topic.values.where((t) => t.english == english))
+        for (final topic in Topic.values.where((t) => t.subject == subject))
           _topicButton(topic),
       ],
     ],
