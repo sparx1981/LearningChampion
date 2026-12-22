@@ -335,7 +335,10 @@ class _Maker {
         return number(
           'What is $top/$bottom of $total?',
           top * share,
-          '1/$bottom of $total is $share, so $top/$bottom is ${top * share}.',
+          top == 1
+              ? '$total shared into $bottom equal parts is $share each.'
+              : '1/$bottom of $total is $share, so $top/$bottom is '
+                    '${top * share}.',
         );
       case 2:
         final (top, bottom) = pick([

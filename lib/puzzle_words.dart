@@ -1,6 +1,9 @@
 /// Word links and odd ones out, from level 1 to level 4.
 library;
 
+import 'content/links.dart';
+import 'content/odds.dart';
+
 /// "a b c" and four choices: a is to b as c is to the first choice.
 const analogies = [
   [
@@ -16,6 +19,7 @@ const analogies = [
     ('boy girl king', 'queen crown prince castle'),
     ('car road train', 'track station ticket driver'),
     ('glove keeper whistle', 'referee blow match loud'),
+    ...links1,
   ],
   [
     ('author book painter', 'picture brush artist wall'),
@@ -30,6 +34,7 @@ const analogies = [
     ('knife cutlery chair', 'furniture table seat wood'),
     ('bark dog roar', 'lion loud zoo growl'),
     ('water pipe electricity', 'wire light power switch'),
+    ...links2,
   ],
   [
     ('captain team pilot', 'crew plane airport wings'),
@@ -44,6 +49,7 @@ const analogies = [
     ('dentist teeth optician', 'eyes glasses chart vision'),
     ('foot football racket', 'tennis strings court serve'),
     ('oyster pearl mine', 'gold dig tunnel pit'),
+    ...links3,
   ],
   [
     ('optimist hope pessimist', 'doubt smile future luck'),
@@ -58,6 +64,7 @@ const analogies = [
     ('frugal lavish timid', 'bold shy meek careful'),
     ('anchor ship root', 'tree soil branch carrot'),
     ('novice expert apprentice', 'master tool pupil trade'),
+    ...links4,
   ],
 ];
 
@@ -79,6 +86,7 @@ const oddWords = [
     ('shoe table bed sofa', 'A shoe is not furniture.'),
     ('cloud rose daisy tulip', 'A cloud is not a flower.'),
     ('swim goal net pitch', 'The rest are things on a football field.'),
+    ...odds1,
   ],
   [
     ('whale shark salmon trout', 'A whale is a mammal. The rest are fish.'),
@@ -93,6 +101,7 @@ const oddWords = [
     ('Sun Mars Venus Jupiter', 'The Sun is a star. The rest are planets.'),
     ('petrol glass brick steel', 'Petrol is a liquid. The rest are solid.'),
     ('page hour minute second', 'A page is not a unit of time.'),
+    ...odds2,
   ],
   [
     ('oak daisy tulip poppy', 'An oak is a tree. The rest are flowers.'),
@@ -116,6 +125,7 @@ const oddWords = [
     ('rarely always constantly forever', 'Rarely means not often.'),
     ('penguin parrot pigeon owl', 'A penguin cannot fly.'),
     ('circle triangle square rectangle', 'A circle has no corners.'),
+    ...odds3,
   ],
   [
     ('candid sly crafty cunning', 'Candid means honest. The rest mean sly.'),
@@ -148,5 +158,6 @@ const oddWords = [
       'A herbivore is an animal. The rest are plants.',
     ),
     ('obscure famous renowned celebrated', 'Obscure means little known.'),
+    ...odds4,
   ],
 ];

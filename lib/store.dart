@@ -15,6 +15,20 @@ const rightForADay = 3;
 const dayCoins = 5;
 const goalCoins = 30;
 
+/// Right answers in a mock test before it can win the week's cup.
+const cupPassMark = 10;
+const cupCoins = 30;
+const bestCoins = 20;
+
+/// What a finished mock test earned.
+class CupResult {
+  const CupResult({this.coins = 0, this.wonCup = false, this.newBest = false});
+
+  final int coins;
+  final bool wonCup;
+  final bool newBest;
+}
+
 /// What the first round of a day earns on top.
 class DayReward {
   const DayReward(this.coins, {this.goalMet = false, this.player});
@@ -89,6 +103,29 @@ class Store {
       await _prefs.setStringList('owned', [...owned, joined.name]);
     }
     return DayReward(dayCoins + goalCoins, goalMet: true, player: joined);
+  }
+
+  /// Cup Finals won, and the best mock test score so far.
+  int get cups => _prefs.getInt('cups') ?? 0;
+  int get bestMock => _prefs.getInt('bestMock') ?? 0;
+
+  bool wonCupThisWeek(DateTime now) =>
+      _prefs.getString('cupWeek') == _monday(now);
+
+  /// The first good enough mock test each week wins the cup, with more coins
+  /// for beating the best score.
+  Future<CupResult> recordMock(int right, DateTime now) async {
+    final best = bestMock;
+    if (right > best) await _prefs.setInt('bestMock', right);
+    final newBest = best > 0 && right > best;
+    if (right < cupPassMark || wonCupThisWeek(now)) {
+      return CupResult(newBest: newBest);
+    }
+    final coinsWon = cupCoins + (newBest ? bestCoins : 0);
+    await _prefs.setString('cupWeek', _monday(now));
+    await _prefs.setInt('cups', cups + 1);
+    await addCoins(coinsWon);
+    return CupResult(coins: coinsWon, wonCup: true, newBest: newBest);
   }
 
   List<Player> get squad => bestSquad(owned);

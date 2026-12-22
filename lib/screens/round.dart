@@ -16,6 +16,7 @@ import '../shot.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'review.dart';
 
 enum RoundKind {
   /// Practice with no clock.
@@ -26,13 +27,20 @@ enum RoundKind {
 
   /// Penalties, with a generous clock.
   match,
+
+  /// A mock exam: one clock for everything, and no answers until the end.
+  mock,
 }
+
+/// How long the whole mock test lasts.
+const mockLength = Duration(minutes: 20);
 
 /// How long a question may take, or null for no limit.
 Duration? timeLimit(RoundKind kind, Question question, int level) =>
     switch (kind) {
       RoundKind.training => null,
       RoundKind.speed => const Duration(seconds: 6),
+      RoundKind.mock => mockLength,
       RoundKind.match => Duration(
         seconds: question.passage != null
             ? 120
@@ -79,6 +87,10 @@ class RoundScreenState extends State<RoundScreen>
   bool _finished = false;
   int _right = 0, _goalsFor = 0, _goalsAgainst = 0, _earned = 0;
   final _missed = <Question>[];
+
+  /// What was answered to each missed question in a mock, '' for nothing.
+  final _given = <Question, String>{};
+  CupResult? _cup;
   late final Season _season = widget.store.season;
   late final Kit _kit = kits[widget.store.kit];
   late final String _rival = _season.nameOf(_season.opponent, '');
@@ -102,6 +114,7 @@ class RoundScreenState extends State<RoundScreen>
   DayReward? _reward;
 
   bool get _isMatch => widget.kind == RoundKind.match;
+  bool get _isMock => widget.kind == RoundKind.mock;
   bool get _attacking => _index.isEven;
   bool get _open => _ready && !_finished && _correct == null && _lesson == null;
 
@@ -131,7 +144,8 @@ class RoundScreenState extends State<RoundScreen>
     questions = _pickQuestions();
     _timer = AnimationController(vsync: this)
       ..addStatusListener((status) {
-        if (status == AnimationStatus.completed && _open) _submit();
+        if (status != AnimationStatus.completed || !_open) return;
+        _isMock ? _timeUp() : _submit();
       });
     _replay = AnimationController(vsync: this, duration: Shot.duration)
       ..addListener(_replaySounds)
@@ -141,7 +155,34 @@ class RoundScreenState extends State<RoundScreen>
     WidgetsBinding.instance.addObserver(this);
   }
 
+  /// Ten maths, ten English and ten puzzles, a subject at a time.
+  List<Question> _mockPaper() {
+    final asked = <String>{};
+    List<Topic> of(Subject subject) => [
+      for (final t in Topic.values)
+        if (t.subject == subject && t != Topic.tables) t,
+    ]..shuffle(_random);
+    final level = widget.store.level(Topic.reading);
+    final story = fresh(
+      passages[level - 1],
+      storyId,
+      widget.store.seen,
+      _random,
+    ).single;
+    final facts = pickFacts(widget.store.age, 2, widget.store.weights, _random);
+    final puzzles = of(Subject.reasoning);
+    return [
+      for (final (a, b) in facts) _tableQuestion((a, b)),
+      for (final topic in of(Subject.maths).take(8)) _newQuestion(topic, asked),
+      ...passageQuestions(story, _random),
+      for (final topic in [Topic.spelling, Topic.grammar, Topic.words])
+        for (var i = 0; i < 2; i++) _newQuestion(topic, asked),
+      for (final topic in [...puzzles, ...puzzles]) _newQuestion(topic, asked),
+    ];
+  }
+
   List<Question> _pickQuestions() {
+    if (_isMock) return _mockPaper();
     final only = widget.kind == RoundKind.speed ? Topic.tables : widget.topic;
     if (only == Topic.reading && !_isMatch) return _stories();
     final List<Topic> topics;
@@ -217,9 +258,10 @@ class RoundScreenState extends State<RoundScreen>
 
   void _startClock({bool resume = false}) {
     final limit = _limit;
-    // The clock waits while an example is showing.
-    if (limit == null || _lesson != null) return;
+    if (limit == null) return;
     _timer.duration = limit;
+    // The clock waits while an example is showing.
+    if (_lesson != null) return;
     _timer.forward(from: resume ? null : 0);
   }
 
@@ -298,7 +340,7 @@ class RoundScreenState extends State<RoundScreen>
 
   void _submit() {
     if (!_open) return;
-    _timer.stop();
+    if (!_isMock) _timer.stop();
     final question = questions[_index];
     // Leading zeros don't matter in a typed number.
     final correct = question.choices == null
@@ -310,6 +352,15 @@ class RoundScreenState extends State<RoundScreen>
       widget.store.recordAnswer(factKeyFor(fact.$1, fact.$2), correct);
     } else {
       widget.store.recordSkill(question.topic, correct);
+    }
+    if (_isMock) {
+      if (correct) {
+        _right++;
+      } else {
+        _miss(question, _typed);
+      }
+      _advance();
+      return;
     }
     setState(() {
       _correct = correct;
@@ -331,6 +382,37 @@ class RoundScreenState extends State<RoundScreen>
     setState(() => _replaying = true);
     _heard = 0;
     _replay.forward(from: 0);
+  }
+
+  void _miss(Question question, String given) {
+    _missed.add(question);
+    _given[question] = given;
+  }
+
+  /// Moves a mock test on, with its clock still running.
+  void _advance() {
+    if (_index + 1 >= questions.length) {
+      _next();
+      return;
+    }
+    setState(() {
+      _index++;
+      _typed = '';
+    });
+    _lesson == null ? _timer.forward() : _timer.stop();
+  }
+
+  void _skip() {
+    if (!_open) return;
+    _miss(questions[_index], '');
+    _advance();
+  }
+
+  void _timeUp() {
+    for (final question in questions.skip(_index)) {
+      _miss(question, '');
+    }
+    _finish();
   }
 
   /// The penalty for the current question.
@@ -363,6 +445,11 @@ class RoundScreenState extends State<RoundScreen>
       _startClock();
       return;
     }
+    await _finish();
+  }
+
+  Future<void> _finish() async {
+    _timer.stop();
     // One coin per right answer, plus a bonus for the match result.
     final won = _goalsFor > _goalsAgainst;
     final bonus = !_isMatch
@@ -385,12 +472,16 @@ class RoundScreenState extends State<RoundScreen>
     if (_isMatch) {
       await widget.store.recordMatch(_goalsFor, _goalsAgainst);
     }
+    final cup = _isMock
+        ? await widget.store.recordMock(_right, DateTime.now())
+        : null;
     final reward = _right >= rightForADay
         ? await widget.store.recordPlay(DateTime.now())
         : null;
     final fresh = earnedBadges(widget.store).difference(before).toList();
     if (mounted) {
       setState(() {
+        _cup = cup;
         _newBadges = fresh;
         _reward = reward;
       });
@@ -403,7 +494,43 @@ class RoundScreenState extends State<RoundScreen>
       RoundKind.match => 'Match day',
       RoundKind.speed => 'Speed test',
       RoundKind.training => widget.topic?.label ?? 'Training',
+      RoundKind.mock =>
+        widget.store.wonCupThisWeek(DateTime.now()) && _cup?.wonCup != true
+            ? 'Mock test'
+            : 'Cup Final',
     };
+    // Leaving a mock half way throws it away, so check first.
+    return PopScope(
+      canPop: !(_isMock && _ready && !_finished),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _confirmLeave();
+      },
+      child: _body(title),
+    );
+  }
+
+  Future<void> _confirmLeave() async {
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Leave the test?'),
+        content: const Text('Your answers so far will not be scored.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Keep going'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Leave'),
+          ),
+        ],
+      ),
+    );
+    if (leave == true && mounted) Navigator.of(context).pop();
+  }
+
+  Widget _body(String title) {
     if (_finished) return _fullTime(title);
     if (!_ready) return _intro(title);
 
@@ -429,6 +556,17 @@ class RoundScreenState extends State<RoundScreen>
           ),
           const SizedBox(height: 6),
         ],
+        if (_isMock)
+          AnimatedBuilder(
+            animation: _timer,
+            builder: (_, _) => Text(
+              '${question.topic.subject.label}  •  '
+              '${(mockLength.inSeconds * (1 - _timer.value) / 60).ceil()} '
+              'minutes left',
+              style: body,
+              textAlign: TextAlign.center,
+            ),
+          ),
         if (_limit != null) ...[
           ClipRRect(
             borderRadius: BorderRadius.circular(8),
@@ -488,7 +626,9 @@ class RoundScreenState extends State<RoundScreen>
           _choices(question.choices!)
         else
           _keypad(),
-        if (_correct == null && question.kind != null)
+        if (_isMock)
+          TextButton(onPressed: _skip, child: const Text('Skip this one')),
+        if (!_isMock && _correct == null && question.kind != null)
           TextButton(
             onPressed: () {
               _timer.stop();
@@ -571,6 +711,12 @@ class RoundScreenState extends State<RoundScreen>
             RoundKind.training =>
               '${questions.length} questions and no clock. Take your time and '
                   'think it through.',
+            RoundKind.mock =>
+              '${questions.length} questions in ${mockLength.inMinutes} '
+                  'minutes: maths, English, then puzzles. You find out how '
+                  'you did at the end. Skip any you are stuck on.'
+                  '${widget.store.wonCupThisWeek(DateTime.now()) ? '\n\nYou have this week\'s cup. This one is for practice.' : '\n\nGet $cupPassMark right to win this week\'s cup and $cupCoins coins. Beat your best for $bestCoins more.'}'
+                  '${widget.store.bestMock > 0 ? '\n\nYour best: ${widget.store.bestMock} out of ${questions.length}.' : ''}',
           },
           style: body,
           textAlign: TextAlign.center,
@@ -762,6 +908,36 @@ class RoundScreenState extends State<RoundScreen>
     ];
   }
 
+  List<Widget> _mockResult() => [
+    if (_cup case final cup?) ...[
+      if (cup.wonCup)
+        Text(
+          'You won the cup! +${cup.coins} coins',
+          style: headline.copyWith(color: gold),
+          textAlign: TextAlign.center,
+        ),
+      if (cup.newBest)
+        Text(
+          'A new best score!',
+          style: headline.copyWith(fontSize: 22, color: lime),
+          textAlign: TextAlign.center,
+        ),
+      const SizedBox(height: 10),
+    ],
+    Panel(
+      child: Text(
+        [
+          for (final subject in Subject.values)
+            '${subject.label}: ${questions.where((q) => q.topic.subject == subject && !_given.containsKey(q)).length}'
+                ' out of ${questions.where((q) => q.topic.subject == subject).length}',
+        ].join('\n'),
+        style: body,
+        textAlign: TextAlign.center,
+      ),
+    ),
+    const SizedBox(height: 10),
+  ];
+
   Widget _fullTime(String title) {
     final won = _goalsFor > _goalsAgainst;
     final result = !_isMatch
@@ -773,13 +949,16 @@ class RoundScreenState extends State<RoundScreen>
               : 'You lost'}: $_goalsFor - $_goalsAgainst';
     return Screen(
       title: title,
-      overlay: (_isMatch ? won : _right >= 8) ? const Confetti() : null,
+      overlay: (_isMatch ? won : (_cup?.wonCup ?? _right >= 8 && !_isMock))
+          ? const Confetti()
+          : null,
       children: [
         const Icon(Icons.emoji_events, size: 120, color: gold),
         Text(result, style: headline, textAlign: TextAlign.center),
         const SizedBox(height: 10),
         Center(child: Coins(_earned, size: 36)),
         const SizedBox(height: 16),
+        if (_isMock) ..._mockResult(),
         if (_reward case final reward?) ...[
           Text(
             reward.goalMet
@@ -805,15 +984,26 @@ class RoundScreenState extends State<RoundScreen>
               textAlign: TextAlign.center,
             ),
           ),
-        Panel(
-          child: Text(
-            _missed.isEmpty
-                ? 'Every answer right. Brilliant!'
-                : 'Practise next:\n${_missed.take(3).map((q) => q.fact == null ? q.topic.label : '${q.fact!.$1} × ${q.fact!.$2} = ${q.fact!.$1 * q.fact!.$2}').toSet().join('\n')}',
-            style: body,
-            textAlign: TextAlign.center,
+        if (_isMock && _missed.isNotEmpty)
+          GameButton(
+            color: sky,
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ReviewScreen(missed: _missed, given: _given),
+              ),
+            ),
+            child: const Text('Check my mistakes'),
+          )
+        else
+          Panel(
+            child: Text(
+              _missed.isEmpty
+                  ? 'Every answer right. Brilliant!'
+                  : 'Practise next:\n${_missed.take(3).map((q) => q.fact == null ? q.topic.label : '${q.fact!.$1} × ${q.fact!.$2} = ${q.fact!.$1 * q.fact!.$2}').toSet().join('\n')}',
+              style: body,
+              textAlign: TextAlign.center,
+            ),
           ),
-        ),
         const SizedBox(height: 20),
         GameButton(
           color: lime,

@@ -316,12 +316,18 @@ void main() {
     expect(shiftWord('CAT', [1]), 'DBU');
     expect(shiftWord('ZOO', [1, -1]), 'ANP');
     for (final level in analogies) {
+      expect(level.length, greaterThanOrEqualTo(40));
+      expect({for (final (words, _) in level) words}, hasLength(level.length));
       for (final (words, choices) in level) {
         expect(words.split(' '), hasLength(3), reason: words);
         expect(choices.split(' ').toSet(), hasLength(4), reason: choices);
       }
     }
     for (final level in oddWords) {
+      expect(level.length, greaterThanOrEqualTo(40));
+      expect({
+        for (final (words, _) in level) (words.split(' ')..sort()).join(),
+      }, hasLength(level.length));
       for (final (words, _) in level) {
         expect(words.split(' ').toSet(), hasLength(4), reason: words);
       }
@@ -372,6 +378,63 @@ void main() {
       await playRound(tester, right: true);
       expect(find.text('You got 10 out of 10'), findsOneWidget);
     }
+  });
+
+  test('the cup is won once a week, with more for a new best', () async {
+    final store = await freshStore();
+    final monday = DateTime(2026, 12, 21);
+    expect((await store.recordMock(cupPassMark - 1, monday)).wonCup, isFalse);
+    final first = await store.recordMock(20, monday);
+    expect((first.wonCup, first.coins), (true, cupCoins + bestCoins));
+    expect((await store.recordMock(25, monday)).coins, 0);
+    final next = await store.recordMock(20, DateTime(2026, 12, 28));
+    expect((next.coins, next.newBest), (cupCoins, false));
+    expect((store.cups, store.bestMock), (2, 25));
+  });
+
+  testWidgets('a mock test is marked at the end', (tester) async {
+    final store = await freshStore();
+    await store.savePlayer('Sam', 9);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RoundScreen(store: store, kind: RoundKind.mock),
+      ),
+    );
+    await tap(tester, 'Kick off');
+    final state = tester.state<RoundScreenState>(find.byType(RoundScreen));
+    expect(state.questions, hasLength(30));
+    for (final (i, question) in state.questions.indexed) {
+      await readExample(tester);
+      if (i == 0) {
+        await tap(tester, 'Skip this one');
+        continue;
+      }
+      await answer(tester, question, right: true);
+      // The clock is running, so settling would use it all up.
+      await tester.pump();
+      expect(find.text('Correct!'), findsNothing);
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('You got 29 out of 30'), findsOneWidget);
+    expect(find.text('You won the cup! +$cupCoins coins'), findsOneWidget);
+    await tap(tester, 'Check my mistakes');
+    await tester.pumpAndSettle();
+    expect(find.text('You skipped this one.'), findsOneWidget);
+  });
+
+  testWidgets('a mock test ends when time runs out', (tester) async {
+    final store = await freshStore();
+    await store.savePlayer('Sam', 9);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RoundScreen(store: store, kind: RoundKind.mock),
+      ),
+    );
+    await tap(tester, 'Kick off');
+    await tester.pump(mockLength + const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('You got 0 out of 30'), findsOneWidget);
+    expect(store.cups, 0);
   });
 
   test('nothing repeats until everything has been seen', () async {

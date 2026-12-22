@@ -28,6 +28,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final _coins = GlobalKey(),
       _goal = GlobalKey(),
       _match = GlobalKey(),
+      _mock = GlobalKey(),
       _training = GlobalKey(),
       _transfers = GlobalKey(),
       _squad = GlobalKey(),
@@ -63,6 +64,12 @@ class _HomeScreenState extends State<HomeScreen> {
         'Match day',
         'Answer questions to score goals and make saves. Win to climb the '
             'league.',
+      ),
+      TourStep(
+        _mock,
+        'Cup Final',
+        'A practice test with a clock. Once a week, win the cup for bonus '
+            'coins.',
       ),
       TourStep(
         _training,
@@ -162,16 +169,37 @@ class _HomeScreenState extends State<HomeScreen> {
         const SizedBox(height: 10),
         KeyedSubtree(key: _goal, child: _goalPanel()),
         const SizedBox(height: 10),
-        GameButton(
-          key: _match,
-          color: lime,
-          height: 68,
-          onPressed: () => _open(
-            season.finished
-                ? LeagueScreen(store: store)
-                : RoundScreen(store: store, kind: RoundKind.match),
-          ),
-          child: Text(season.finished ? 'Season over!' : 'Match day'),
+        Row(
+          children: [
+            Expanded(
+              child: GameButton(
+                key: _match,
+                color: lime,
+                height: 68,
+                onPressed: () => _open(
+                  season.finished
+                      ? LeagueScreen(store: store)
+                      : RoundScreen(store: store, kind: RoundKind.match),
+                ),
+                child: Text(season.finished ? 'Season over!' : 'Match day'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: GameButton(
+                key: _mock,
+                color: gold,
+                height: 68,
+                onPressed: () =>
+                    _open(RoundScreen(store: store, kind: RoundKind.mock)),
+                child: Text(
+                  store.wonCupThisWeek(DateTime.now())
+                      ? 'Mock test'
+                      : 'Cup Final',
+                ),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 10),
         Row(

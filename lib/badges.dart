@@ -45,6 +45,18 @@ final badges = [
     (s) => s.goodWeeks >= 1,
   ),
   AwardBadge(
+    'Cup winner',
+    'Win a Cup Final',
+    Icons.wine_bar,
+    (s) => s.cups >= 1,
+  ),
+  AwardBadge(
+    'Cup legend',
+    'Win 5 Cup Finals',
+    Icons.workspace_premium,
+    (s) => s.cups >= 5,
+  ),
+  AwardBadge(
     'New signing',
     'Sign a player',
     Icons.person_add,
