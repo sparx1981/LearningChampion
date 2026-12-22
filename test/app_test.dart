@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:learning_champion/badges.dart';
 import 'package:learning_champion/league.dart';
 import 'package:learning_champion/main.dart';
+import 'package:learning_champion/maths.dart';
 import 'package:learning_champion/players.dart';
 import 'package:learning_champion/questions.dart';
 import 'package:learning_champion/screens/market.dart';
@@ -26,16 +27,34 @@ Future<void> tap(WidgetTester tester, String text) async {
   await tester.pump();
 }
 
+/// Gives the right answer, or a wrong one, to [question].
+Future<void> answer(
+  WidgetTester tester,
+  Question question, {
+  required bool right,
+}) async {
+  final choices = question.choices;
+  if (choices != null) {
+    final pick = choices.firstWhere((c) => (c == question.answer) == right);
+    final button = find.byKey(Key('choice-$pick'));
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+  } else {
+    final wrong = question.answer == '1' ? '2' : '1';
+    for (final digit in (right ? question.answer : wrong).split('')) {
+      await tap(tester, digit);
+    }
+    await tester.ensureVisible(find.byIcon(Icons.check));
+    await tester.tap(find.byIcon(Icons.check));
+  }
+}
+
 /// Plays a whole round, answering every question right or wrong.
 Future<void> playRound(WidgetTester tester, {required bool right}) async {
   await tap(tester, 'Kick off');
   final state = tester.state<RoundScreenState>(find.byType(RoundScreen));
   for (final question in state.questions) {
-    for (final digit in '${right ? question.answer : 1}'.split('')) {
-      await tap(tester, digit);
-    }
-    await tester.ensureVisible(find.byIcon(Icons.check));
-    await tester.tap(find.byIcon(Icons.check));
+    await answer(tester, question, right: right);
     // Let any full-screen replay finish.
     await tester.pumpAndSettle();
     await tap(tester, 'Next');
@@ -48,9 +67,9 @@ void main() {
     final random = Random(1);
     for (var i = 0; i < 2000; i++) {
       final a = 2 + random.nextInt(11), b = 2 + random.nextInt(11);
-      expect(trainingQuestion(a, b).answer, a * b);
+      expect(trainingQuestion(a, b).answer, '${a * b}');
       final q = matchQuestion(a, b, random);
-      expect(q.answer, q.prompt.contains('shares') ? b : a * b);
+      expect(q.answer, '${q.prompt.contains('shares') ? b : a * b}');
     }
   });
 
@@ -88,6 +107,8 @@ void main() {
 
     await tap(tester, 'Training');
     await tester.pumpAndSettle();
+    await tap(tester, 'Mixed maths');
+    await tester.pumpAndSettle();
     await playRound(tester, right: true);
     expect(find.text('You got 10 out of 10'), findsOneWidget);
     expect(find.text('New badge: Ten out of ten!'), findsOneWidget);
@@ -116,7 +137,8 @@ void main() {
     await playRound(tester, right: false);
     expect(find.text('You lost: 0 - 5'), findsOneWidget);
     expect(store.coins, 0);
-    expect(store.weights, hasLength(10));
+    // Two times table facts are remembered; the other topics drop no lower.
+    expect(store.weights, hasLength(2));
   });
 
   testWidgets('running out of time counts as a miss', (tester) async {
@@ -124,13 +146,87 @@ void main() {
     await store.savePlayer('Sam', 9);
     await tester.pumpWidget(
       MaterialApp(
-        home: RoundScreen(store: store, kind: RoundKind.training),
+        home: RoundScreen(store: store, kind: RoundKind.speed),
       ),
     );
     await tap(tester, 'Kick off');
     await tester.pump(const Duration(seconds: 7));
     await tester.pump();
     expect(find.text('Not this time.'), findsOneWidget);
+  });
+
+  test('every maths question has one sensible answer', () {
+    final random = Random(7);
+    for (final topic in Topic.values) {
+      for (var level = 1; level <= maxLevel; level++) {
+        for (var i = 0; i < 500; i++) {
+          final q = mathsQuestion(topic, level, random);
+          final why = '$topic $level: ${q.prompt} -> ${q.answer} ${q.choices}';
+          expect(q.explanation, isNotEmpty, reason: why);
+          final choices = q.choices;
+          if (choices == null) {
+            expect(
+              int.parse(q.answer),
+              inInclusiveRange(0, 99999),
+              reason: why,
+            );
+          } else {
+            expect(choices, contains(q.answer), reason: why);
+            expect(choices.toSet(), hasLength(choices.length), reason: why);
+            expect(choices.length, inInclusiveRange(3, 4), reason: why);
+            // No wrong choice may be worth the same as the right fraction.
+            double? value(String s) {
+              final parts = s.split('/');
+              return parts.length == 2
+                  ? int.parse(parts[0]) / int.parse(parts[1])
+                  : null;
+            }
+
+            if (value(q.answer) != null) {
+              expect(
+                choices.where((c) => value(c) == value(q.answer)),
+                hasLength(1),
+                reason: why,
+              );
+            }
+          }
+        }
+      }
+    }
+  });
+
+  test('sums, money and clocks are written correctly', () {
+    final random = Random(3);
+    for (var i = 0; i < 500; i++) {
+      final q = mathsQuestion(Topic.addSubtract, 1 + i % 3, random);
+      final sum = RegExp(r'^([\d,]+) ([+−]) ([\d,]+) = \?$')
+          .firstMatch(q.prompt);
+      if (sum == null) continue;
+      int read(String s) => int.parse(s.replaceAll(',', ''));
+      final a = read(sum[1]!), b = read(sum[3]!);
+      expect(q.answer, '${sum[2] == '+' ? a + b : a - b}');
+    }
+    expect([pounds(45), pounds(300), pounds(305)], ['45p', '£3', '£3.05']);
+    expect(
+      [clockTime(0), clockTime(65), clockTime(725)],
+      ['12:00', '1:05', '12:05'],
+    );
+    expect(grouped(1234567), '1,234,567');
+  });
+
+  test('a topic gets harder with success and easier with mistakes', () async {
+    final store = await freshStore();
+    await store.savePlayer('Sam', 9);
+    expect(store.level(Topic.time), 1);
+    for (var i = 0; i < 3; i++) {
+      await store.recordSkill(Topic.time, true);
+    }
+    expect(store.level(Topic.time), 2);
+    await store.recordSkill(Topic.time, false);
+    expect(store.level(Topic.time), 2);
+    await store.recordSkill(Topic.time, false);
+    expect(store.level(Topic.time), 1);
+    expect(store.level(Topic.money), 1);
   });
 
   test('signing a player costs coins and improves the squad', () async {
@@ -230,11 +326,7 @@ void main() {
     );
     await tap(tester, 'Kick off');
     final state = tester.state<RoundScreenState>(find.byType(RoundScreen));
-    for (final digit in '${state.questions.first.answer}'.split('')) {
-      await tap(tester, digit);
-    }
-    await tester.ensureVisible(find.byIcon(Icons.check));
-    await tester.tap(find.byIcon(Icons.check));
+    await answer(tester, state.questions.first, right: true);
     await tester.pump();
     expect(find.text('Tap to skip'), findsOneWidget);
     expect(find.text('0 - 0'), findsOneWidget);

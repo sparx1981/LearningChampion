@@ -8,6 +8,7 @@ import 'club.dart';
 import 'league.dart';
 import 'market.dart';
 import 'round.dart';
+import 'training.dart';
 import 'trophies.dart';
 import 'welcome.dart';
 
@@ -110,8 +111,7 @@ class _HomeScreenState extends State<HomeScreen> {
             Expanded(
               child: GameButton(
                 color: sky,
-                onPressed: () =>
-                    _open(RoundScreen(store: store, kind: RoundKind.training)),
+                onPressed: () => _open(TrainingScreen(store: store)),
                 child: const Text('Training'),
               ),
             ),

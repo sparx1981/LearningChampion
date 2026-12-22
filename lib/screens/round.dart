@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../badges.dart';
 import '../league.dart';
+import '../maths.dart';
 import '../players.dart';
 import '../questions.dart';
 import '../sfx.dart';
@@ -13,14 +14,25 @@ import '../theme.dart';
 import '../widgets.dart';
 
 enum RoundKind {
-  // The real Year 4 check allows 6 seconds. Stories need longer to read.
-  training(Duration(seconds: 6)),
-  match(Duration(seconds: 25));
+  /// Practice with no clock.
+  training,
 
-  const RoundKind(this.timeLimit);
+  /// Times tables against the clock, like the real Year 4 check.
+  speed,
 
-  final Duration timeLimit;
+  /// Penalties, with a generous clock.
+  match,
 }
+
+/// How long a question may take, or null for no limit.
+Duration? timeLimit(RoundKind kind, Question question, int level) =>
+    switch (kind) {
+      RoundKind.training => null,
+      RoundKind.speed => const Duration(seconds: 6),
+      RoundKind.match => Duration(
+        seconds: question.topic == Topic.tables ? 25 : (level < 3 ? 45 : 60),
+      ),
+    };
 
 const questionsPerRound = 10;
 
@@ -29,11 +41,15 @@ class RoundScreen extends StatefulWidget {
     super.key,
     required this.store,
     required this.kind,
+    this.topic,
     this.random,
   });
 
   final Store store;
   final RoundKind kind;
+
+  /// The one topic to practise, or null for a mix.
+  final Topic? topic;
   final Random? random;
 
   @override
@@ -82,17 +98,8 @@ class RoundScreenState extends State<RoundScreen>
   void initState() {
     super.initState();
     Music.inRound = true;
-    final facts = pickFacts(
-      widget.store.age,
-      questionsPerRound,
-      widget.store.weights,
-      _random,
-    );
-    questions = [
-      for (final (a, b) in facts)
-        _isMatch ? matchQuestion(a, b, _random) : trainingQuestion(a, b),
-    ];
-    _timer = AnimationController(vsync: this, duration: widget.kind.timeLimit)
+    questions = _pickQuestions();
+    _timer = AnimationController(vsync: this)
       ..addStatusListener((status) {
         if (status == AnimationStatus.completed && _open) _submit();
       });
@@ -102,6 +109,63 @@ class RoundScreenState extends State<RoundScreen>
         if (status == AnimationStatus.completed) _endReplay();
       });
     WidgetsBinding.instance.addObserver(this);
+  }
+
+  List<Question> _pickQuestions() {
+    final only = widget.kind == RoundKind.speed ? Topic.tables : widget.topic;
+    final List<Topic> topics;
+    if (only != null) {
+      topics = List.filled(questionsPerRound, only);
+    } else {
+      // Two on the tables, and the rest each on a different kind of maths.
+      final others = [...Topic.values]..remove(Topic.tables);
+      others.shuffle(_random);
+      topics = [
+        Topic.tables,
+        Topic.tables,
+        ...others.take(questionsPerRound - 2),
+      ]..shuffle(_random);
+    }
+    final facts = pickFacts(
+      widget.store.age,
+      topics.where((t) => t == Topic.tables).length,
+      widget.store.weights,
+      _random,
+    ).iterator;
+    final asked = <String>{};
+    return [
+      for (final topic in topics)
+        if (topic == Topic.tables)
+          _tableQuestion((facts..moveNext()).current)
+        else
+          _newQuestion(topic, asked),
+    ];
+  }
+
+  Question _tableQuestion((int, int) fact) => _isMatch
+      ? matchQuestion(fact.$1, fact.$2, _random)
+      : trainingQuestion(fact.$1, fact.$2);
+
+  /// A question on [topic] that has not come up yet this round.
+  Question _newQuestion(Topic topic, Set<String> asked) {
+    var question = mathsQuestion(topic, widget.store.level(topic), _random);
+    for (var tries = 0; tries < 20 && !asked.add(question.prompt); tries++) {
+      question = mathsQuestion(topic, widget.store.level(topic), _random);
+    }
+    return question;
+  }
+
+  Duration? get _limit => timeLimit(
+    widget.kind,
+    questions[_index],
+    widget.store.level(questions[_index].topic),
+  );
+
+  void _startClock() {
+    final limit = _limit;
+    if (limit == null) return;
+    _timer.duration = limit;
+    _timer.forward(from: 0);
   }
 
   /// Plays the kick and the result as the replay reaches them.
@@ -141,7 +205,7 @@ class RoundScreenState extends State<RoundScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Don't let the clock run while the app is out of sight.
-    if (!_open) return;
+    if (!_open || _limit == null) return;
     state == AppLifecycleState.resumed ? _timer.forward() : _timer.stop();
   }
 
@@ -157,7 +221,7 @@ class RoundScreenState extends State<RoundScreen>
   void _kickOff() {
     if (_isMatch) Sfx.play(Sound.whistle);
     setState(() => _ready = true);
-    _timer.forward(from: 0);
+    _startClock();
   }
 
   void _press(String key) {
@@ -165,18 +229,32 @@ class RoundScreenState extends State<RoundScreen>
     setState(() {
       if (key == '⌫') {
         if (_typed.isNotEmpty) _typed = _typed.substring(0, _typed.length - 1);
-      } else if (_typed.length < 3) {
+      } else if (_typed.length < 5) {
         _typed += key;
       }
     });
+  }
+
+  void _choose(String choice) {
+    if (!_open) return;
+    _typed = choice;
+    _submit();
   }
 
   void _submit() {
     if (!_open) return;
     _timer.stop();
     final question = questions[_index];
-    final correct = int.tryParse(_typed) == question.answer;
-    widget.store.recordAnswer(question.factKey, correct);
+    // Leading zeros don't matter in a typed number.
+    final correct = question.choices == null
+        ? int.tryParse(_typed) == int.parse(question.answer)
+        : _typed == question.answer;
+    final fact = question.fact;
+    if (fact != null) {
+      widget.store.recordAnswer(factKeyFor(fact.$1, fact.$2), correct);
+    } else {
+      widget.store.recordSkill(question.topic, correct);
+    }
     setState(() {
       _correct = correct;
       // A stronger squad's keeper can rescue a miss while defending.
@@ -226,7 +304,7 @@ class RoundScreenState extends State<RoundScreen>
         _correct = null;
       });
       if (_isMatch) _shot().precache(context);
-      _timer.forward(from: 0);
+      _startClock();
       return;
     }
     // One coin per right answer, plus a bonus for the match result.
@@ -257,7 +335,11 @@ class RoundScreenState extends State<RoundScreen>
 
   @override
   Widget build(BuildContext context) {
-    final title = _isMatch ? 'Match day' : 'Training';
+    final title = switch (widget.kind) {
+      RoundKind.match => 'Match day',
+      RoundKind.speed => 'Speed test',
+      RoundKind.training => widget.topic?.label ?? 'Training',
+    };
     if (_finished) return _fullTime(title);
     if (!_ready) return _intro(title);
 
@@ -282,37 +364,47 @@ class RoundScreenState extends State<RoundScreen>
           ),
           const SizedBox(height: 6),
         ],
-        ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: AnimatedBuilder(
-            animation: _timer,
-            builder: (_, _) => LinearProgressIndicator(
-              value: 1 - _timer.value,
-              minHeight: 12,
-              color: _timer.value > .66 ? coral : lime,
-              backgroundColor: Colors.white24,
-              semanticsLabel: 'Time left',
+        if (_limit != null) ...[
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: AnimatedBuilder(
+              animation: _timer,
+              builder: (_, _) => LinearProgressIndicator(
+                value: 1 - _timer.value,
+                minHeight: 12,
+                color: _timer.value > .66 ? coral : lime,
+                backgroundColor: Colors.white24,
+                semanticsLabel: 'Time left',
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: 8),
+          const SizedBox(height: 8),
+        ],
         Panel(
           padding: 10,
           child: Text(
             question.prompt,
-            style: _isMatch
-                ? body.copyWith(fontSize: 19)
-                : headline.copyWith(fontSize: 46),
+            style: question.prompt.length < 12
+                ? headline.copyWith(fontSize: 46)
+                : body.copyWith(fontSize: 19),
             textAlign: TextAlign.center,
           ),
         ),
-        Text(
-          _typed.isEmpty ? '?' : _typed,
-          key: const Key('typed'),
-          style: headline.copyWith(fontSize: 40, color: gold),
-          textAlign: TextAlign.center,
-        ),
-        if (_correct == null) _keypad() else ..._feedback(question),
+        if (question.choices == null)
+          Text(
+            _typed.isEmpty ? '?' : _typed,
+            key: const Key('typed'),
+            style: headline.copyWith(fontSize: 40, color: gold),
+            textAlign: TextAlign.center,
+          )
+        else
+          const SizedBox(height: 10),
+        if (_correct != null)
+          ..._feedback(question)
+        else if (question.choices != null)
+          _choices(question.choices!)
+        else
+          _keypad(),
       ],
     );
     return Stack(
@@ -377,12 +469,18 @@ class RoundScreenState extends State<RoundScreen>
       ],
       Panel(
         child: Text(
-          _isMatch
-              ? 'You attack, then you defend. Get it right to score or to '
-                    'stop their shot. You have 25 seconds each time.'
-                    '${_saves > 0 ? '\n\n⭐ Your stars give you $_saves bonus ${_saves == 1 ? 'save' : 'saves'}!' : ''}'
-              : '10 times tables. You have 6 seconds for each one. Type the '
-                    'answer and press the tick.',
+          switch (widget.kind) {
+            RoundKind.match =>
+              'You attack, then you defend. Get it right to score or to stop '
+                  'their shot. Harder questions get more time.'
+                  '${_saves > 0 ? '\n\n⭐ Your stars give you $_saves bonus ${_saves == 1 ? 'save' : 'saves'}!' : ''}',
+            RoundKind.speed =>
+              '10 times tables. You have 6 seconds for each one. Type the '
+                  'answer and press the tick.',
+            RoundKind.training =>
+              '10 questions and no clock. Take your time and think it '
+                  'through.',
+          },
           style: body,
           textAlign: TextAlign.center,
         ),
@@ -418,6 +516,22 @@ class RoundScreenState extends State<RoundScreen>
         ),
       ],
     ),
+  );
+
+  Widget _choices(List<String> choices) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final choice in choices)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: GameButton(
+            key: Key('choice-$choice'),
+            color: const Color(0xFFE8ECFF),
+            onPressed: () => _choose(choice),
+            child: Text(choice),
+          ),
+        ),
+    ],
   );
 
   Widget _keypad() => Column(
@@ -532,7 +646,7 @@ class RoundScreenState extends State<RoundScreen>
           child: Text(
             _missed.isEmpty
                 ? 'Every answer right. Brilliant!'
-                : 'Practise next: ${_missed.take(3).map((q) => '${q.a} × ${q.b} = ${q.a * q.b}').join(',  ')}',
+                : 'Practise next:\n${_missed.take(3).map((q) => q.fact == null ? q.topic.label : '${q.fact!.$1} × ${q.fact!.$2} = ${q.fact!.$1 * q.fact!.$2}').toSet().join('\n')}',
             style: body,
             textAlign: TextAlign.center,
           ),
@@ -540,7 +654,7 @@ class RoundScreenState extends State<RoundScreen>
         const SizedBox(height: 20),
         GameButton(
           color: lime,
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: () => Navigator.of(context).popUntil((r) => r.isFirst),
           child: const Text('Back to the club'),
         ),
       ],

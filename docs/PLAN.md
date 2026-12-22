@@ -77,6 +77,8 @@ Flutter: one codebase for phone and tablet, installed directly on your devices. 
 
 Ages 7 to 12 appear from the start, but only age 9 has full content until stage 5. No app can guarantee a pass, so we measure progress as we go.
 
+Progress: wider maths (stage 3, part 1) is built. English, reasoning and the parent area are next.
+
 ## 10. Still to confirm
 
 1. Kent Test content, especially whether it includes non-verbal reasoning. Check Kent County Council's own materials before stage 3.

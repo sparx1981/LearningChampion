@@ -1,16 +1,28 @@
 import 'dart:math';
 
-/// One question with a whole-number answer.
-class Question {
-  const Question(this.a, this.b, this.prompt, this.answer, this.explanation);
+import 'maths.dart';
 
-  /// The times table fact being practised.
-  final int a, b;
+/// One question, answered on the number pad or by picking a choice.
+class Question {
+  const Question({
+    required this.topic,
+    required this.prompt,
+    required this.answer,
+    required this.explanation,
+    this.choices,
+    this.fact,
+  });
+
+  final Topic topic;
   final String prompt;
-  final int answer;
+  final String answer;
   final String explanation;
 
-  String get factKey => factKeyFor(a, b);
+  /// Null when the answer is typed.
+  final List<String>? choices;
+
+  /// The times table fact being practised, if this is one.
+  final (int, int)? fact;
 }
 
 String factKeyFor(int a, int b) => '${min(a, b)}x${max(a, b)}';
@@ -54,7 +66,16 @@ List<(int, int)> pickFacts(
   return chosen;
 }
 
-Question trainingQuestion(int a, int b) => Question(
+Question _table(int a, int b, String prompt, int answer, String explanation) =>
+    Question(
+      topic: Topic.tables,
+      fact: (a, b),
+      prompt: prompt,
+      answer: '$answer',
+      explanation: explanation,
+    );
+
+Question trainingQuestion(int a, int b) => _table(
   a,
   b,
   '$a × $b',
@@ -69,7 +90,7 @@ Question matchQuestion(int a, int b, Random random) {
   final name = _players[random.nextInt(_players.length)];
   final total = a * b;
   return switch (random.nextInt(4)) {
-    0 => Question(
+    0 => _table(
       a,
       b,
       '$name takes $b shots in each of $a practice games. '
@@ -77,7 +98,7 @@ Question matchQuestion(int a, int b, Random random) {
       total,
       '$a games × $b shots = $total shots.',
     ),
-    1 => Question(
+    1 => _table(
       a,
       b,
       'A stand has $a rows. Each row has $b fans waving at $name. '
@@ -85,7 +106,7 @@ Question matchQuestion(int a, int b, Random random) {
       total,
       '$a rows × $b fans = $total fans.',
     ),
-    2 => Question(
+    2 => _table(
       a,
       b,
       '$name shares $total footballs equally between $a teams. '
@@ -93,7 +114,7 @@ Question matchQuestion(int a, int b, Random random) {
       b,
       '$total ÷ $a = $b, because $a × $b = $total.',
     ),
-    _ => Question(
+    _ => _table(
       a,
       b,
       '$name\'s fan club packs $a boxes with $b scarves in each. '

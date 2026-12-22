@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'league.dart';
+import 'maths.dart';
 import 'players.dart';
 
 /// Everything the app remembers. It stays on the device.
@@ -45,6 +46,35 @@ class Store {
   Map<String, int> get weights {
     final raw = _prefs.getString('weights');
     return raw == null ? {} : Map<String, int>.from(jsonDecode(raw) as Map);
+  }
+
+  /// Level and run of right (or, below zero, wrong) answers for each topic.
+  Map<String, List<int>> get _skills {
+    final raw = _prefs.getString('skills');
+    if (raw == null) return {};
+    return (jsonDecode(raw) as Map<String, dynamic>).map(
+      (topic, value) => MapEntry(topic, List<int>.from(value as List)),
+    );
+  }
+
+  int get _startLevel => age >= 11 ? 3 : (age == 10 ? 2 : 1);
+
+  int level(Topic topic) => _skills[topic.name]?[0] ?? _startLevel;
+
+  /// Three right in a row moves a topic up a level; two wrong moves it down.
+  Future<void> recordSkill(Topic topic, bool correct) {
+    final all = _skills;
+    var [level, run] = all[topic.name] ?? [_startLevel, 0];
+    run = correct ? max(run, 0) + 1 : min(run, 0) - 1;
+    if (run >= 3 && level < maxLevel) {
+      level++;
+      run = 0;
+    } else if (run <= -2 && level > 1) {
+      level--;
+      run = 0;
+    }
+    all[topic.name] = [level, run];
+    return _prefs.setString('skills', jsonEncode(all));
   }
 
   Future<void> savePlayer(String name, int age) async {
