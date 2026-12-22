@@ -1,7 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../sfx.dart';
 import '../store.dart';
 import '../theme.dart';
+import '../widgets.dart';
+import 'club.dart';
+import 'league.dart';
+import 'market.dart';
 import 'round.dart';
 import 'welcome.dart';
 
@@ -15,83 +20,121 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  Future<void> _play(RoundKind kind) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => RoundScreen(store: widget.store, kind: kind),
-      ),
-    );
+  Future<void> _open(Widget screen) async {
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => screen));
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _toggleSound() async {
+    Sfx.muted = !Sfx.muted;
+    await widget.store.setMuted(Sfx.muted);
     if (mounted) setState(() {});
   }
 
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
+    final season = store.season;
+    final squad = store.squad;
+    final kit = kits[store.kit];
     return Screen(
-      title: 'Learning Champion',
+      title: store.clubName,
+      actions: [
+        Coins(store.coins),
+        IconButton(
+          tooltip: Sfx.muted ? 'Sound on' : 'Sound off',
+          icon: Icon(Sfx.muted ? Icons.volume_off : Icons.volume_up),
+          onPressed: _toggleSound,
+        ),
+      ],
       children: [
         Text('Hi ${store.name}!', style: headline),
+        const SizedBox(height: 4),
+        Text(
+          '${season.info.name}  •  Team rating ${store.rating}'
+          '${store.trophies > 0 ? '  •  🏆 ${store.trophies}' : ''}',
+          style: body,
+        ),
         const SizedBox(height: 12),
-        Card(
-          color: ink,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _Stat('Coins', store.coins),
-                _Stat('Played', store.played),
-                _Stat('Wins', store.wins),
-              ],
+        // Five-a-side formation on a mini pitch.
+        Panel(
+          padding: 10,
+          child: LayoutBuilder(
+            builder: (_, box) {
+              // Two rows so every button stays on screen on a phone.
+              final width = ((box.maxWidth - 16) / 3).clamp(60.0, 92.0);
+              Widget row(List<int> places) => Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  for (final i in places)
+                    PlayerCard(player: squad[i], kit: kit, width: width),
+                ],
+              );
+              return Column(
+                children: [
+                  row([2, 4, 3]),
+                  const SizedBox(height: 6),
+                  row([1, 0]),
+                ],
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 14),
+        GameButton(
+          color: lime,
+          height: 68,
+          onPressed: () => _open(
+            season.finished
+                ? LeagueScreen(store: store)
+                : RoundScreen(store: store, kind: RoundKind.match),
+          ),
+          child: Text(season.finished ? 'Season over!' : 'Match day'),
+        ),
+        const SizedBox(height: 10),
+        GameButton(
+          color: sky,
+          onPressed: () =>
+              _open(RoundScreen(store: store, kind: RoundKind.training)),
+          child: const Text('Training'),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: GameButton(
+                onPressed: () => _open(MarketScreen(store: store)),
+                child: const Text('Transfers'),
+              ),
             ),
-          ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: GameButton(
+                color: coral,
+                onPressed: () => _open(LeagueScreen(store: store)),
+                child: const Text('League'),
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 20),
-        FilledButton.icon(
-          onPressed: () => _play(RoundKind.training),
-          icon: const Icon(Icons.fitness_center),
-          label: const Text('Training'),
-        ),
-        const SizedBox(height: 4),
-        const Text('10 quick times tables, like the real check.', style: body),
-        const SizedBox(height: 20),
-        FilledButton.icon(
-          onPressed: () => _play(RoundKind.match),
-          icon: const Icon(Icons.sports_soccer),
-          label: const Text('Match day'),
-        ),
-        const SizedBox(height: 4),
-        const Text('Right answers score goals and stop theirs.', style: body),
-        const SizedBox(height: 32),
-        TextButton(
-          onPressed: () => Navigator.of(context).pushReplacement(
-            MaterialPageRoute(builder: (_) => WelcomeScreen(store: store)),
-          ),
-          child: const Text('Change name or age'),
+        const SizedBox(height: 8),
+        Wrap(
+          alignment: WrapAlignment.center,
+          children: [
+            TextButton(
+              onPressed: () => _open(ClubScreen(store: store)),
+              child: const Text('Change kit'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pushReplacement(
+                MaterialPageRoute(builder: (_) => WelcomeScreen(store: store)),
+              ),
+              child: const Text('Change name or age'),
+            ),
+          ],
         ),
       ],
     );
   }
-}
-
-class _Stat extends StatelessWidget {
-  const _Stat(this.label, this.value);
-
-  final String label;
-  final int value;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      Text(
-        '$value',
-        style: const TextStyle(
-          fontSize: 30,
-          fontWeight: FontWeight.w800,
-          color: gold,
-        ),
-      ),
-      Text(label, style: const TextStyle(color: Colors.white)),
-    ],
-  );
 }

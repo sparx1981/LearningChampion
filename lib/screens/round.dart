@@ -2,9 +2,13 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../league.dart';
+import '../players.dart';
 import '../questions.dart';
+import '../sfx.dart';
 import '../store.dart';
 import '../theme.dart';
+import '../widgets.dart';
 
 enum RoundKind {
   // The real Year 4 check allows 6 seconds. Stories need longer to read.
@@ -47,6 +51,15 @@ class RoundScreenState extends State<RoundScreen>
   bool _finished = false;
   int _right = 0, _goalsFor = 0, _goalsAgainst = 0, _earned = 0;
   final _missed = <Question>[];
+  late final Season _season = widget.store.season;
+  late final Kit _kit = kits[widget.store.kit];
+  late final String _rival = _season.nameOf(_season.opponent, '');
+  late final Kit _rivalKit =
+      kits[(widget.store.kit + _season.opponent) % kits.length];
+  late int _saves = _isMatch
+      ? starSaves(widget.store.rating, _season.ratingOf(_season.opponent))
+      : 0;
+  bool _starSaved = false;
 
   bool get _isMatch => widget.kind == RoundKind.match;
   bool get _attacking => _index.isEven;
@@ -87,6 +100,7 @@ class RoundScreenState extends State<RoundScreen>
   }
 
   void _kickOff() {
+    if (_isMatch) Sfx.play(Sound.whistle);
     setState(() => _ready = true);
     _timer.forward(from: 0);
   }
@@ -110,14 +124,26 @@ class RoundScreenState extends State<RoundScreen>
     widget.store.recordAnswer(question.factKey, correct);
     setState(() {
       _correct = correct;
+      // A stronger squad's keeper can rescue a miss while defending.
+      _starSaved = !correct && _isMatch && !_attacking && _saves > 0;
+      if (_starSaved) _saves--;
       if (correct) {
         _right++;
         if (_isMatch && _attacking) _goalsFor++;
       } else {
         _missed.add(question);
-        if (_isMatch && !_attacking) _goalsAgainst++;
+        if (_isMatch && !_attacking && !_starSaved) _goalsAgainst++;
       }
     });
+    Sfx.play(
+      !_isMatch
+          ? (correct ? Sound.coin : Sound.aww)
+          : _attacking && correct
+          ? Sound.cheer
+          : !_attacking && !correct && !_starSaved
+          ? Sound.aww
+          : Sound.kick,
+    );
   }
 
   Future<void> _next() async {
@@ -143,75 +169,149 @@ class RoundScreenState extends State<RoundScreen>
       _finished = true;
       _earned = _right + bonus;
     });
+    Sfx.play(_isMatch && won ? Sound.cheer : Sound.coin);
     await widget.store.addCoins(_earned);
-    if (_isMatch) await widget.store.recordMatch(won: won);
+    if (_isMatch) {
+      await widget.store.recordMatch(_goalsFor, _goalsAgainst);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final title = _isMatch ? 'Match day' : 'Training';
     if (_finished) return _fullTime(title);
-    if (!_ready) {
-      return Screen(
-        title: title,
-        children: [
-          Text(
-            _isMatch
-                ? 'You attack, then you defend. Get it right to score or to '
-                      'stop their shot. You have 25 seconds each time.'
-                : '10 times tables. You have 6 seconds for each one. Type the '
-                      'answer and press the tick.',
-            style: body,
-          ),
-          const SizedBox(height: 24),
-          FilledButton(onPressed: _kickOff, child: const Text('Kick off')),
-        ],
-      );
-    }
+    if (!_ready) return _intro(title);
 
     final question = questions[_index];
     return Screen(
       title: '$title  ${_index + 1}/${questions.length}',
+      overlay: _isMatch && _attacking && _correct == true
+          ? Confetti(key: ValueKey(_index))
+          : null,
       children: [
         if (_isMatch) ...[
-          Text(
-            '${widget.store.name} FC  $_goalsFor - $_goalsAgainst  Rivals',
-            style: headline.copyWith(fontSize: 22),
-            textAlign: TextAlign.center,
+          _scoreboard(),
+          const SizedBox(height: 6),
+          GoalScene(
+            keeper: _attacking ? _rivalKit : _kit,
+            shot: _index,
+            outcome: _correct == null
+                ? null
+                : _attacking
+                ? _correct
+                : !_correct! && !_starSaved,
           ),
-          Text(
-            _attacking ? 'Your attack!' : 'Defend!',
-            style: body,
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
         ],
-        AnimatedBuilder(
-          animation: _timer,
-          builder: (_, _) => LinearProgressIndicator(
-            value: 1 - _timer.value,
-            minHeight: 10,
-            semanticsLabel: 'Time left',
+        ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: AnimatedBuilder(
+            animation: _timer,
+            builder: (_, _) => LinearProgressIndicator(
+              value: 1 - _timer.value,
+              minHeight: 12,
+              color: _timer.value > .66 ? coral : lime,
+              backgroundColor: Colors.white24,
+              semanticsLabel: 'Time left',
+            ),
           ),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          question.prompt,
-          style: _isMatch ? body.copyWith(fontSize: 22) : headline,
-          textAlign: TextAlign.center,
         ),
         const SizedBox(height: 8),
+        Panel(
+          padding: 10,
+          child: Text(
+            question.prompt,
+            style: _isMatch
+                ? body.copyWith(fontSize: 19)
+                : headline.copyWith(fontSize: 46),
+            textAlign: TextAlign.center,
+          ),
+        ),
         Text(
           _typed.isEmpty ? '?' : _typed,
           key: const Key('typed'),
-          style: headline.copyWith(fontSize: 44, color: pitch),
+          style: headline.copyWith(fontSize: 40, color: gold),
           textAlign: TextAlign.center,
         ),
-        const SizedBox(height: 8),
         if (_correct == null) _keypad() else ..._feedback(question),
       ],
     );
   }
+
+  Widget _intro(String title) => Screen(
+    title: title,
+    children: [
+      if (_isMatch) ...[
+        Row(
+          children: [
+            for (final (kit, name, rating) in [
+              (_kit, widget.store.clubName, widget.store.rating),
+              (_rivalKit, _rival, _season.ratingOf(_season.opponent)),
+            ])
+              Expanded(
+                child: Column(
+                  children: [
+                    Shirt(kit: kit, size: 100),
+                    Text(
+                      name,
+                      style: headline.copyWith(fontSize: 20),
+                      textAlign: TextAlign.center,
+                    ),
+                    Text('Rating $rating', style: body),
+                  ],
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 18),
+      ],
+      Panel(
+        child: Text(
+          _isMatch
+              ? 'You attack, then you defend. Get it right to score or to '
+                    'stop their shot. You have 25 seconds each time.'
+                    '${_saves > 0 ? '\n\n⭐ Your stars give you $_saves bonus ${_saves == 1 ? 'save' : 'saves'}!' : ''}'
+              : '10 times tables. You have 6 seconds for each one. Type the '
+                    'answer and press the tick.',
+          style: body,
+          textAlign: TextAlign.center,
+        ),
+      ),
+      const SizedBox(height: 20),
+      GameButton(
+        color: lime,
+        height: 68,
+        onPressed: _kickOff,
+        child: const Text('Kick off'),
+      ),
+    ],
+  );
+
+  Widget _scoreboard() => Panel(
+    padding: 8,
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            widget.store.clubName,
+            style: body,
+            textAlign: TextAlign.right,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Text(
+            '$_goalsFor - $_goalsAgainst',
+            style: headline.copyWith(color: gold),
+          ),
+        ),
+        Expanded(
+          child: Text(_rival, style: body, overflow: TextOverflow.ellipsis),
+        ),
+      ],
+    ),
+  );
 
   Widget _keypad() => Column(
     children: [
@@ -221,31 +321,40 @@ class RoundScreenState extends State<RoundScreen>
         ['7', '8', '9'],
         ['⌫', '0', '✓'],
       ])
-        Row(
-          children: [
-            for (final key in row)
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.all(3),
-                  child: FilledButton.tonal(
-                    onPressed: key == '✓'
-                        ? (_typed.isEmpty ? null : _submit)
-                        : () => _press(key),
-                    child: switch (key) {
-                      '⌫' => const Icon(
-                        Icons.backspace_outlined,
-                        semanticLabel: 'Delete',
-                      ),
-                      '✓' => const Icon(
-                        Icons.check,
-                        semanticLabel: 'Enter answer',
-                      ),
-                      _ => Text(key),
-                    },
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Row(
+            children: [
+              for (final key in row)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: GameButton(
+                      height: 50,
+                      color: key == '✓'
+                          ? lime
+                          : key == '⌫'
+                          ? coral
+                          : const Color(0xFFE8ECFF),
+                      onPressed: key == '✓'
+                          ? (_typed.isEmpty ? null : _submit)
+                          : () => _press(key),
+                      child: switch (key) {
+                        '⌫' => const Icon(
+                          Icons.backspace_outlined,
+                          semanticLabel: 'Delete',
+                        ),
+                        '✓' => const Icon(
+                          Icons.check,
+                          semanticLabel: 'Enter answer',
+                        ),
+                        _ => Text(key),
+                      },
+                    ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
     ],
   );
@@ -258,52 +367,62 @@ class RoundScreenState extends State<RoundScreen>
       (true, true, true) => 'GOAL!',
       (true, true, false) => 'Missed!',
       (true, false, true) => 'Great save!',
-      (true, false, false) => 'They scored.',
+      (true, false, false) => _starSaved ? '⭐ Star save!' : 'They scored.',
     };
     return [
-      Text(message, style: headline, textAlign: TextAlign.center),
+      Text(
+        message,
+        style: headline.copyWith(
+          fontSize: 38,
+          color: correct || _starSaved ? lime : coral,
+        ),
+        textAlign: TextAlign.center,
+      ),
       if (!correct) ...[
         const SizedBox(height: 8),
-        Text(
-          'The answer is ${question.answer}. ${question.explanation}',
-          style: body,
-          textAlign: TextAlign.center,
+        Panel(
+          child: Text(
+            'The answer is ${question.answer}. ${question.explanation}',
+            style: body,
+            textAlign: TextAlign.center,
+          ),
         ),
       ],
       const SizedBox(height: 16),
-      FilledButton(onPressed: _next, child: const Text('Next')),
+      GameButton(onPressed: _next, child: const Text('Next')),
     ];
   }
 
   Widget _fullTime(String title) {
+    final won = _goalsFor > _goalsAgainst;
     final result = !_isMatch
         ? 'You got $_right out of ${questions.length}'
-        : '${_goalsFor > _goalsAgainst
+        : '${won
               ? 'You won'
               : _goalsFor == _goalsAgainst
               ? 'A draw'
               : 'You lost'}: $_goalsFor - $_goalsAgainst';
     return Screen(
       title: title,
+      overlay: (_isMatch ? won : _right >= 8) ? const Confetti() : null,
       children: [
-        const Icon(Icons.emoji_events, size: 88, color: gold),
+        const Icon(Icons.emoji_events, size: 120, color: gold),
         Text(result, style: headline, textAlign: TextAlign.center),
-        const SizedBox(height: 8),
-        Text(
-          '+$_earned coins',
-          style: headline.copyWith(color: pitch),
-          textAlign: TextAlign.center,
-        ),
+        const SizedBox(height: 10),
+        Center(child: Coins(_earned, size: 36)),
         const SizedBox(height: 16),
-        Text(
-          _missed.isEmpty
-              ? 'Every answer right. Brilliant!'
-              : 'Practise next: ${_missed.take(3).map((q) => '${q.a} × ${q.b} = ${q.a * q.b}').join(',  ')}',
-          style: body,
-          textAlign: TextAlign.center,
+        Panel(
+          child: Text(
+            _missed.isEmpty
+                ? 'Every answer right. Brilliant!'
+                : 'Practise next: ${_missed.take(3).map((q) => '${q.a} × ${q.b} = ${q.a * q.b}').join(',  ')}',
+            style: body,
+            textAlign: TextAlign.center,
+          ),
         ),
-        const SizedBox(height: 24),
-        FilledButton(
+        const SizedBox(height: 20),
+        GameButton(
+          color: lime,
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Back to the club'),
         ),

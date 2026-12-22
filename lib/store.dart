@@ -1,6 +1,10 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'league.dart';
+import 'players.dart';
 
 /// Everything the app remembers. It stays on the device.
 class Store {
@@ -16,6 +20,23 @@ class Store {
   int get coins => _prefs.getInt('coins') ?? 0;
   int get wins => _prefs.getInt('wins') ?? 0;
   int get played => _prefs.getInt('played') ?? 0;
+  int get trophies => _prefs.getInt('trophies') ?? 0;
+
+  String get clubName => _prefs.getString('club') ?? '$name FC';
+  int get kit => _prefs.getInt('kit') ?? 0;
+  bool get hasClub => _prefs.containsKey('club');
+  bool get muted => _prefs.getBool('muted') ?? false;
+
+  Set<String> get owned => (_prefs.getStringList('owned') ?? []).toSet();
+  List<Player> get squad => bestSquad(owned);
+  int get rating => teamRating(squad);
+
+  Season get season {
+    final raw = _prefs.getString('season');
+    return raw == null
+        ? Season()
+        : Season.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+  }
 
   /// How often each times table fact still needs practice.
   Map<String, int> get weights {
@@ -28,7 +49,22 @@ class Store {
     await _prefs.setInt('age', age);
   }
 
+  Future<void> saveClub(String club, int kit) async {
+    await _prefs.setString('club', club);
+    await _prefs.setInt('kit', kit);
+  }
+
+  Future<void> setMuted(bool value) => _prefs.setBool('muted', value);
+
   Future<void> addCoins(int amount) => _prefs.setInt('coins', coins + amount);
+
+  /// Returns false if the player is already owned or costs too much.
+  Future<bool> sign(Player player) async {
+    if (owned.contains(player.name) || coins < player.price) return false;
+    await _prefs.setInt('coins', coins - player.price);
+    await _prefs.setStringList('owned', [...owned, player.name]);
+    return true;
+  }
 
   Future<void> recordAnswer(String factKey, bool correct) {
     final all = weights;
@@ -37,8 +73,22 @@ class Store {
     return _prefs.setString('weights', jsonEncode(all));
   }
 
-  Future<void> recordMatch({required bool won}) async {
+  /// Adds the result to the league and returns the updated season.
+  Future<Season> recordMatch(int scored, int conceded, [Random? random]) async {
+    final current = season;
+    if (current.finished) return current;
+    current.playRound(scored, conceded, random ?? Random());
     await _prefs.setInt('played', played + 1);
-    if (won) await _prefs.setInt('wins', wins + 1);
+    if (scored > conceded) await _prefs.setInt('wins', wins + 1);
+    if (current.finished && current.position == 1) {
+      await _prefs.setInt('trophies', trophies + 1);
+    }
+    await _saveSeason(current);
+    return current;
   }
+
+  Future<void> startNextSeason() => _saveSeason(season.next());
+
+  Future<void> _saveSeason(Season s) =>
+      _prefs.setString('season', jsonEncode(s.toJson()));
 }

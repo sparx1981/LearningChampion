@@ -1,13 +1,24 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'screens/home.dart';
 import 'screens/welcome.dart';
+import 'sfx.dart';
 import 'store.dart';
 import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(LearningChampionApp(store: await Store.load()));
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks([
+      'Lilita One',
+    ], await rootBundle.loadString('assets/fonts/OFL.txt'));
+  });
+  final store = await Store.load();
+  Sfx.muted = store.muted;
+  await Sfx.init();
+  runApp(LearningChampionApp(store: store));
 }
 
 class LearningChampionApp extends StatelessWidget {

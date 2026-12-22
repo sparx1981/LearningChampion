@@ -2,8 +2,11 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:learning_champion/league.dart';
 import 'package:learning_champion/main.dart';
+import 'package:learning_champion/players.dart';
 import 'package:learning_champion/questions.dart';
+import 'package:learning_champion/screens/market.dart';
 import 'package:learning_champion/screens/round.dart';
 import 'package:learning_champion/store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -72,7 +75,9 @@ void main() {
 
     await tester.enterText(find.byType(TextField), 'Sam');
     await tap(tester, '9');
-    await tap(tester, 'Start my career');
+    await tap(tester, 'Next');
+    await tester.pumpAndSettle();
+    await tap(tester, 'Save my club');
     await tester.pumpAndSettle();
     expect(find.text('Hi Sam!'), findsOneWidget);
 
@@ -90,6 +95,8 @@ void main() {
     expect(find.text('You won: 5 - 0'), findsOneWidget);
     expect(store.coins, 30);
     expect(store.wins, 1);
+    expect(store.season.round, 1);
+    expect(store.season.rows.first.points, 3);
   });
 
   testWidgets('wrong answers are explained and remembered', (tester) async {
@@ -118,5 +125,63 @@ void main() {
     await tester.pump(const Duration(seconds: 7));
     await tester.pump();
     expect(find.text('Not this time.'), findsOneWidget);
+  });
+
+  test('signing a player costs coins and improves the squad', () async {
+    final store = await freshStore();
+    await store.addCoins(100);
+    final russo = transferMarket.firstWhere((p) => p.name == 'Russo');
+    final watkins = transferMarket.firstWhere((p) => p.name == 'Watkins');
+
+    expect(await store.sign(russo), isFalse);
+    expect(await store.sign(watkins), isTrue);
+    expect(await store.sign(watkins), isFalse);
+    expect(store.coins, 20);
+    expect(store.squad.last.name, 'Watkins');
+    expect(store.rating, greaterThan(50));
+  });
+
+  test(
+    'a season plays fairly, promotes the winner and keeps trophies',
+    () async {
+      for (var round = 0; round < roundsPerSeason; round++) {
+        final teams = fixtures(round).expand((f) => [f.$1, f.$2]);
+        expect(teams.toSet(), hasLength(teamCount));
+      }
+      final opponents = [for (var r = 0; r < 5; r++) fixtures(r).first.$2];
+      expect(opponents.toSet(), hasLength(5));
+
+      final store = await freshStore();
+      for (var i = 0; i < roundsPerSeason; i++) {
+        await store.recordMatch(5, 0, Random(i));
+      }
+      expect(store.season.finished, isTrue);
+      expect(store.season.position, 1);
+      expect(store.season.rows.every((r) => r.played == 5), isTrue);
+      expect(store.trophies, 1);
+
+      // A finished season ignores further results.
+      await store.recordMatch(5, 0);
+      expect(store.played, 5);
+
+      await store.startNextSeason();
+      expect(store.season.division, 1);
+      expect(store.season.round, 0);
+    },
+  );
+
+  testWidgets('a child can sign a player from the market', (tester) async {
+    final store = await freshStore();
+    await store.savePlayer('Sam', 9);
+    await store.addCoins(60);
+    await tester.pumpWidget(MaterialApp(home: MarketScreen(store: store)));
+    final button = find.byKey(const Key('sign-Ramsdale'));
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tap(tester, 'Sign');
+    await tester.pumpAndSettle();
+    expect(store.owned, {'Ramsdale'});
+    expect(store.coins, 10);
   });
 }
